@@ -97,7 +97,7 @@ mvn test -Dtest=KarateTest
 The first run downloads dependencies and can take several minutes. After that it takes about 40 seconds.
 
 You will see **a lot of log lines** (a Kafka broker starting, the application starting). That is normal, and so are lines
-containing `ERROR ... Seek to current after exception`: that is the consumer retrying a message on purpose.
+containing `WARN ... failed (attempt 1 of 3), retrying`: that is the consumer retrying a message on purpose.
 
 **It worked if the end of the output contains these lines:**
 

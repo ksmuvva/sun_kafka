@@ -1,17 +1,18 @@
 package com.sunkafka.persistence;
 
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Repository;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import javax.sql.DataSource;
 
 /** Remembers which Kafka records were fully processed, so a redelivered record is not linked twice. */
-@Repository
-public class ProcessedMessageStore {
+public final class ProcessedMessageStore {
 
-    private final JdbcTemplate jdbc;
+    private final DataSource dataSource;
 
-    public ProcessedMessageStore(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public ProcessedMessageStore(DataSource dataSource) {
+        this.dataSource = dataSource;
     }
 
     public static String keyOf(String topic, int partition, long offset) {
@@ -19,23 +20,38 @@ public class ProcessedMessageStore {
     }
 
     public boolean isProcessed(String messageKey) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM processed_message WHERE message_key = ?", Integer.class, messageKey);
-        return count != null && count > 0;
+        return count("SELECT COUNT(*) FROM processed_message WHERE message_key = ?", messageKey) > 0;
     }
 
     /** Safe to call twice for the same key. */
     public void record(String messageKey, String orderId) {
-        try {
-            jdbc.update("INSERT INTO processed_message (message_key, order_id) VALUES (?, ?)", messageKey, orderId);
-        } catch (DuplicateKeyException alreadyRecorded) {
-            // another delivery of the same record got there first: nothing to do
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "INSERT INTO processed_message (message_key, order_id) VALUES (?, ?)")) {
+            statement.setString(1, messageKey);
+            statement.setString(2, orderId);
+            statement.executeUpdate();
+        } catch (SQLException e) {
+            // SQLState class 23 = integrity constraint violation: another delivery got there first, nothing to do
+            if (e.getSQLState() != null && e.getSQLState().startsWith("23")) {
+                return;
+            }
+            throw new PersistenceException("Could not record " + messageKey, e);
         }
     }
 
     public long countForOrder(String orderId) {
-        Long count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM processed_message WHERE order_id = ?", Long.class, orderId);
-        return count == null ? 0 : count;
+        return count("SELECT COUNT(*) FROM processed_message WHERE order_id = ?", orderId);
+    }
+
+    private long count(String sql, String parameter) {
+        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, parameter);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? rows.getLong(1) : 0;
+            }
+        } catch (SQLException e) {
+            throw new PersistenceException("Database query failed", e);
+        }
     }
 }

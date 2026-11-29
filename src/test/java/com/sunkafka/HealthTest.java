@@ -1,44 +1,49 @@
 package com.sunkafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.sunkafka.health.KafkaHealthIndicator;
+import com.sunkafka.health.KafkaHealth;
+import com.sunkafka.support.HttpTestClient;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.actuate.health.Status;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.test.web.servlet.MockMvc;
 
 /** Health and readiness: UP when Kafka and the database are reachable, DOWN when they are not. */
-@AutoConfigureMockMvc
 class HealthTest extends KafkaE2ETestBase {
 
-    @Autowired MockMvc mvc;
-
-    @Test
-    void healthIsUpAndReportsKafkaAndDatabase() throws Exception {
-        mvc.perform(get("/actuator/health"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.components.kafka.status").value("UP"))
-                .andExpect(jsonPath("$.components.db.status").value("UP"));
+    private HttpTestClient http() {
+        return new HttpTestClient(httpPort);
     }
 
     @Test
-    void readinessIsUp() throws Exception {
-        mvc.perform(get("/actuator/health/readiness"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"));
+    void healthIsUpAndReportsKafkaAndDatabase() {
+        var response = http().get("/actuator/health");
+
+        assertThat(response.status()).isEqualTo(200);
+        var json = response.json();
+        assertThat(json.get("status").asText()).isEqualTo("UP");
+        assertThat(json.at("/components/kafka/status").asText()).isEqualTo("UP");
+        assertThat(json.at("/components/db/status").asText()).isEqualTo("UP");
+        assertThat(json.at("/components/kafka/details/nodes").asInt()).isEqualTo(1);
     }
 
     @Test
-    void kafkaIndicatorIsDownWhenTheBrokerCannotBeReached() {
-        var indicator = new KafkaHealthIndicator("localhost:1", Duration.ofMillis(500));
+    void readinessIsUp() {
+        var response = http().get("/actuator/health/readiness");
 
-        assertThat(indicator.health().getStatus()).isEqualTo(Status.DOWN);
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.json().get("status").asText()).isEqualTo("UP");
+    }
+
+    @Test
+    void unknownHealthPathIsNotFound() {
+        assertThat(http().get("/actuator/health/other").status()).isEqualTo(404);
+    }
+
+    @Test
+    void kafkaCheckIsDownWhenTheBrokerCannotBeReached() {
+        var result = new KafkaHealth("localhost:1", Duration.ofMillis(500)).check();
+
+        assertThat(result.up()).isFalse();
+        assertThat(result.details()).containsKey("error");
     }
 }

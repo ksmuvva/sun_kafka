@@ -3,10 +3,8 @@ package com.sunkafka.validation;
 import com.sunkafka.consumer.InvalidOrderException;
 import com.sunkafka.model.OrderEvent;
 import java.util.ArrayList;
-import org.springframework.stereotype.Component;
 
 /** The single place that decides whether an order is acceptable; used by the consumer and the REST endpoint. */
-@Component
 public class OrderValidator {
 
     /** @throws InvalidOrderException listing every rule that failed */

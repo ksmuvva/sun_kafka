@@ -8,6 +8,7 @@ import com.sunkafka.consumer.OrderConsumer;
 import com.sunkafka.consumer.OrderConsumer.Delivery;
 import com.sunkafka.model.OrderEvent;
 import com.sunkafka.producer.OrderProducer;
+import com.sunkafka.support.TestEnvironment;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Given;
@@ -19,12 +20,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import org.springframework.beans.factory.annotation.Autowired;
 
 public class OrderMessagingSteps {
 
-    @Autowired OrderProducer producer;
-    @Autowired OrderConsumer consumer;
+    private final OrderProducer producer = TestEnvironment.get().producer();
+    private final OrderConsumer consumer = TestEnvironment.get().consumer();
 
     private final List<OrderEvent> sent = new ArrayList<>();
 

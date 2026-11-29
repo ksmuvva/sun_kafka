@@ -11,13 +11,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.kafka.support.KafkaHeaders;
-import org.springframework.messaging.handler.annotation.Header;
-import org.springframework.messaging.handler.annotation.Payload;
-import org.springframework.stereotype.Component;
 
-@Component
+/**
+ * What happens to one order read from Kafka: validate, call the linking service, remember the record.
+ * {@link ConsumerRunner} calls {@link #onMessage} for each record and decides what to do when it throws.
+ * It also keeps a short record of what it did, which the tests read.
+ */
 public class OrderConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(OrderConsumer.class);
@@ -42,16 +41,12 @@ public class OrderConsumer {
     /**
      * Validate, call the linking service, then remember the record as processed.
      * <ul>
-     *   <li>invalid order or permanent linking rejection: not retried, goes to the dead-letter topic</li>
-     *   <li>transient linking failure: retried, then dead-lettered</li>
+     *   <li>invalid order or permanent linking rejection: throws; not retried, goes to the dead-letter topic</li>
+     *   <li>transient linking failure: throws; retried, then dead-lettered</li>
      *   <li>record already processed (redelivery): skipped, no second linking call</li>
      * </ul>
      */
-    @KafkaListener(topics = "${app.topic}")
-    public void onMessage(@Payload OrderEvent event,
-                          @Header(KafkaHeaders.RECEIVED_TOPIC) String topic,
-                          @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
-                          @Header(KafkaHeaders.OFFSET) long offset) {
+    public void onMessage(OrderEvent event, String topic, int partition, long offset) {
         attempts.computeIfAbsent(event.getOrderId(), k -> new AtomicInteger()).incrementAndGet();
         validator.validate(event);
 
@@ -77,9 +72,9 @@ public class OrderConsumer {
         return deliveries.stream().map(Delivery::event).toList();
     }
 
-    /** How many times the listener was invoked for this order (initial try + retries). */
+    /** How many times the handler was invoked for this order (initial try + retries). */
     public int attemptsFor(String orderId) {
-        var count = attempts.get(orderId);
+        AtomicInteger count = attempts.get(orderId);
         return count == null ? 0 : count.get();
     }
 

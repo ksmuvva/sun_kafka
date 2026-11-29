@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 import com.sunkafka.consumer.OrderConsumer;
 import com.sunkafka.model.OrderEvent;
 import com.sunkafka.producer.OrderProducer;
+import com.sunkafka.support.TestEnvironment;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
@@ -15,14 +16,13 @@ import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
 import io.confluent.kafka.schemaregistry.testutil.MockSchemaRegistry;
 import java.time.Duration;
-import org.springframework.beans.factory.annotation.Autowired;
 
 public class SchemaEvolutionSteps {
 
     private static final String SUBJECT = "orders-value";
 
-    @Autowired OrderProducer producer;
-    @Autowired OrderConsumer consumer;
+    private final OrderProducer producer = TestEnvironment.get().producer();
+    private final OrderConsumer consumer = TestEnvironment.get().consumer();
 
     private final SchemaRegistryClient registry = MockSchemaRegistry.getClientForScope("sun-kafka");
     private OrderEvent event;

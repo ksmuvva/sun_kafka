@@ -37,7 +37,7 @@ Feature: Kafka consumer integration
   Scenario: A malformed message is dead-lettered and does not block the next order
     * def poisonKey = newId()
     * def id = newId()
-    * eval Kafka.publishRaw(poisonKey, 'this-is-not-avro')
+    * eval Kafka.publishRaw(poisonKey, 'this-is-not-avro-' + poisonKey)
     * eval Kafka.publish(id, 'erin', 7.0, 'USD')
     * def dead = Kafka.awaitDeadLetters(poisonKey, 1, 20)
     * match dead == '#[1]'

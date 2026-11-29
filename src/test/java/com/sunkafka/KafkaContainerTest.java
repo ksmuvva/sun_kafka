@@ -4,17 +4,14 @@ import static com.sunkafka.support.OrderEvents.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import com.sunkafka.consumer.OrderConsumer;
-import com.sunkafka.producer.OrderProducer;
+import com.sunkafka.config.AppConfig;
 import com.sunkafka.support.LinkingStub;
 import io.confluent.kafka.schemaregistry.client.CachedSchemaRegistryClient;
 import java.time.Duration;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.KafkaContainer;
 import org.testcontainers.containers.Network;
@@ -24,11 +21,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Same round trip against a REAL Kafka broker and a REAL Schema Registry.
+ * Same round trip against a REAL Kafka broker and a REAL Schema Registry, each in a container.
  * Skipped automatically when Docker is unavailable (CI fails if that happens).
  */
-@SpringBootTest(properties = {"linking.connect-timeout=500ms", "linking.read-timeout=500ms"})
-@ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
 class KafkaContainerTest {
 
@@ -50,28 +45,44 @@ class KafkaContainerTest {
                     .waitingFor(Wait.forHttp("/subjects").forStatusCode(200))
                     .dependsOn(KAFKA);
 
+    static Application app;
+
     static String registryUrl() {
         return "http://" + SCHEMA_REGISTRY.getHost() + ":" + SCHEMA_REGISTRY.getMappedPort(8081);
     }
 
-    @DynamicPropertySource
-    static void kafkaProps(DynamicPropertyRegistry registry) {
-        registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
-        registry.add("spring.kafka.properties.schema.registry.url", KafkaContainerTest::registryUrl);
-        registry.add("linking.base-url", LinkingStub::baseUrl);
+    @BeforeAll
+    static void startApplication() {
+        app = Application.start(AppConfig.builder()
+                .bootstrapServers(KAFKA.getBootstrapServers())
+                .schemaRegistryUrl(registryUrl())
+                .consumerGroup("container-test-group")
+                .linkingBaseUrl(LinkingStub.baseUrl())
+                .linkingConnectTimeout(Duration.ofMillis(500))
+                .linkingReadTimeout(Duration.ofMillis(500))
+                .dbUrl("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1")
+                .dbUser("sa")
+                .dbPassword("")
+                .httpPort(0)
+                .build());
     }
 
-    @Autowired OrderProducer producer;
-    @Autowired OrderConsumer consumer;
+    @AfterAll
+    static void stopApplication() {
+        if (app != null) {
+            app.close();
+        }
+    }
 
     @Test
     void avroRoundTripAgainstRealBrokerAndRegistry() throws Exception {
         LinkingStub.reset();
         var event = valid(uniqueId());
 
-        producer.send(event).join();
+        app.producer().send(event).join();
 
-        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(consumer.getReceived()).contains(event));
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(app.consumer().getReceived()).contains(event));
+        assertThat(LinkingStub.requestsFor(event.getOrderId())).hasSize(1);
         var registry = new CachedSchemaRegistryClient(registryUrl(), 10);
         assertThat(registry.getAllSubjects()).contains("orders-value");
     }
