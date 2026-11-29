@@ -254,6 +254,25 @@ Helpers available inside any feature (put the `Background` from step 7 at the to
 | `--name` runs more scenarios than expected | Known: select by feature file instead (step 5) |
 | A scenario fails only sometimes | Run it again and open the report. Scenarios must not run in parallel (they share one fake linking service) |
 
+## What the application is built with (no Spring)
+
+The application under test is **plain Java 21 with Maven; it does not use Spring or Spring Boot** (removed in PR #20,
+decision D10 in [docs/DECISIONS.md](docs/DECISIONS.md)). `pom.xml` lists the libraries directly:
+
+| Job | Library |
+|---|---|
+| Kafka producer and consumer | `kafka-clients` (retries and the dead-letter topic are in `ConsumerRunner`) |
+| Avro messages and Schema Registry | Confluent `kafka-avro-serializer` |
+| HTTP endpoints | the JDK's built-in `HttpServer` |
+| Linking service calls | the JDK's `HttpClient` |
+| Database | HikariCP + Flyway + JDBC (Postgres; H2 in tests) |
+| Tests | an in-process Kafka broker from Kafka's own test kit, JUnit 5, Cucumber, Karate, WireMock |
+
+Settings come from environment variables (`KAFKA_BOOTSTRAP_SERVERS`, `SCHEMA_REGISTRY_URL`, `LINKING_BASE_URL`, `DB_URL`,
+`DB_USERNAME`, `DB_PASSWORD`, `HTTP_PORT`, ...; see [docs/PROJECT-OVERVIEW.md](docs/PROJECT-OVERVIEW.md)). To run the
+application against local services: `docker compose up -d`, then `mvn compile exec:java`. The tests above never need
+this: they start everything themselves. (Running the app this way against real Kafka has not been verified yet.)
+
 ## Limits of this proof of concept
 
 - Runs on an **embedded** Kafka broker and in-memory registry and database. It has not been run through Karate against
