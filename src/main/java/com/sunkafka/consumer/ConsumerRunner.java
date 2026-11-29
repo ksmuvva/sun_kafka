@@ -6,13 +6,18 @@ import com.sunkafka.model.OrderEvent;
 import io.confluent.kafka.serializers.KafkaAvroDeserializer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.WakeupException;
@@ -35,8 +40,10 @@ import org.slf4j.LoggerFactory;
  *       {@code retryBackoff} between tries, then dead-letter topic</li>
  * </ul>
  * A dead-lettered record goes to the same partition number on the dead-letter topic, with the reason in its headers.
- * Records are handled one at a time, in order; offsets are committed after each batch, so a crash means a redelivery
- * (which {@link OrderConsumer} recognises and skips).
+ * Records are handled one at a time, in order. After each batch only the offsets of records that were actually handled
+ * (processed, or published to the dead-letter topic) are committed; so a crash, a failed commit or a rebalance means a
+ * redelivery (which {@link OrderConsumer} recognises and skips), never a skipped record. If the dead-letter topic is
+ * unreachable, every partition with an unhandled record is rewound to its first unhandled record before committing.
  */
 public final class ConsumerRunner implements AutoCloseable {
 
@@ -45,24 +52,32 @@ public final class ConsumerRunner implements AutoCloseable {
     private final AppConfig config;
     private final OrderConsumer handler;
     private final KafkaAvroDeserializer deserializer = new KafkaAvroDeserializer();
-    private final KafkaProducer<String, byte[]> deadLetterProducer;
-    private final KafkaConsumer<String, byte[]> consumer;
+    private final Producer<String, byte[]> deadLetterProducer;
+    private final Consumer<String, byte[]> consumer;
     private final Thread thread;
     private volatile boolean running = true;
 
     public ConsumerRunner(AppConfig config, OrderConsumer handler) {
+        this(config, handler,
+                new KafkaConsumer<>(Map.<String, Object>of(
+                        "bootstrap.servers", config.bootstrapServers(),
+                        "group.id", config.consumerGroup(),
+                        "auto.offset.reset", "earliest",
+                        "enable.auto.commit", false),
+                        new StringDeserializer(), new ByteArrayDeserializer()),
+                new KafkaProducer<>(Map.<String, Object>of(
+                        "bootstrap.servers", config.bootstrapServers(), "acks", "all"),
+                        new StringSerializer(), new ByteArraySerializer()));
+    }
+
+    /** Lets tests supply their own consumer and dead-letter producer. */
+    ConsumerRunner(AppConfig config, OrderConsumer handler, Consumer<String, byte[]> consumer,
+                   Producer<String, byte[]> deadLetterProducer) {
         this.config = config;
         this.handler = handler;
         this.deserializer.configure(Map.of("schema.registry.url", config.schemaRegistryUrl(), "specific.avro.reader", true), false);
-        this.deadLetterProducer = new KafkaProducer<>(Map.<String, Object>of(
-                "bootstrap.servers", config.bootstrapServers(), "acks", "all"),
-                new StringSerializer(), new ByteArraySerializer());
-        this.consumer = new KafkaConsumer<>(Map.<String, Object>of(
-                "bootstrap.servers", config.bootstrapServers(),
-                "group.id", config.consumerGroup(),
-                "auto.offset.reset", "earliest",
-                "enable.auto.commit", false),
-                new StringDeserializer(), new ByteArrayDeserializer());
+        this.consumer = consumer;
+        this.deadLetterProducer = deadLetterProducer;
         this.thread = new Thread(this::runLoop, "order-consumer");
         this.thread.setDaemon(true);
     }
@@ -77,16 +92,8 @@ public final class ConsumerRunner implements AutoCloseable {
             while (running) {
                 try {
                     ConsumerRecords<String, byte[]> records = consumer.poll(Duration.ofMillis(200));
-                    for (ConsumerRecord<String, byte[]> record : records) {
-                        if (!handle(record)) {
-                            // the dead-letter topic itself was unreachable: go back and try this record again
-                            consumer.seek(new TopicPartition(record.topic(), record.partition()), record.offset());
-                            pause(Duration.ofSeconds(1));
-                            break;
-                        }
-                    }
                     if (!records.isEmpty()) {
-                        consumer.commitSync();
+                        processBatch(records);
                     }
                 } catch (WakeupException e) {
                     if (!running) {
@@ -99,6 +106,43 @@ public final class ConsumerRunner implements AutoCloseable {
             }
         } finally {
             consumer.close();
+        }
+    }
+
+    /**
+     * Handles one poll result and commits exactly what was handled.
+     *
+     * <p>Within a partition records are handled in order, and the first record that cannot be handled (its
+     * dead-letter publish failed) stops the whole batch. Kafka has already moved the consumer's position past every
+     * record the poll returned, so each partition with an unhandled record is rewound to its first such record, and only
+     * the offsets of handled records are committed. Rewinding comes first so that a failed commit cannot leave the
+     * position ahead of the unhandled records.
+     */
+    void processBatch(ConsumerRecords<String, byte[]> records) {
+        Map<TopicPartition, OffsetAndMetadata> handled = new LinkedHashMap<>();
+        Map<TopicPartition, Long> firstUnhandled = new HashMap<>();
+        boolean failed = false;
+        for (TopicPartition partition : records.partitions()) {
+            for (ConsumerRecord<String, byte[]> record : records.records(partition)) {
+                if (!failed && handle(record)) {
+                    handled.put(partition, new OffsetAndMetadata(record.offset() + 1));
+                } else {
+                    failed = true;
+                    firstUnhandled.putIfAbsent(partition, record.offset());
+                }
+            }
+        }
+        for (Map.Entry<TopicPartition, Long> entry : firstUnhandled.entrySet()) {
+            if (consumer.assignment().contains(entry.getKey())) { // a rebalance may have taken it away
+                consumer.seek(entry.getKey(), entry.getValue());
+            }
+        }
+        if (!handled.isEmpty()) {
+            consumer.commitSync(handled);
+        }
+        if (failed) {
+            // the dead-letter topic itself was unreachable: wait a moment, then the next poll tries again
+            pause(Duration.ofSeconds(1));
         }
     }
 

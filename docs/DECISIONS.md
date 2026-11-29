@@ -59,3 +59,14 @@ topic with the same rules as before), `HttpApi` (JDK `HttpServer`), `Database` (
 (environment variables), and an in-JVM Kafka broker from Kafka's own test kit instead of `spring-kafka-test`.
 **Trade-off:** retry/dead-letter handling is our code now, not a library's, so it has its own tests (`DeadLetterTest`,
 Cucumber failure scenarios). **Revisit if:** the team wants Boot's metrics, config binding or starter ecosystem.
+
+## D11. Commit only the offsets that were handled
+**Why:** a batch from `poll()` can span several partitions, and Kafka moves the consumer's position past all of them
+at once. If publishing to the dead-letter topic failed, the first version of `ConsumerRunner` rewound only the failed
+record's partition and then committed every position, so records in other partitions could be skipped unprocessed
+(found in review of PR #20). `ConsumerRunner.processBatch` now commits only the offset after each handled record
+(processed, or published to the dead-letter topic), and rewinds every partition that still has an unhandled record
+before committing. A failed commit or a rebalance therefore means a redelivery, which the processed-record check
+skips: at-least-once, never skipped. **Tested:** `ConsumerRunnerOffsetsTest` (Kafka's `MockConsumer`, so synthetic;
+real-broker behaviour is covered by the embedded-broker tests). **Not tested:** a real broker with the dead-letter
+topic unavailable.
