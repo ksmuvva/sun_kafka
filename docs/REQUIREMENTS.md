@@ -6,7 +6,7 @@ about that service, and what is still missing.
 
 **Basis:** the project summary (Kafka consume -> EU linking service call; AWS with the service still to be decided;
 Maven or Gradle; Podman + local Kafka and Postgres; Avro and a schema registry, possibly AWS MSK's built-in one;
-Java 21 now, possibly Java 25 / Spring 7 / Jackson 3 later; endpoints, Kafka connectivity and validation in the app).
+Java 21 now, possibly Java 25 / Jackson 3 later; endpoints, Kafka connectivity and validation in the app).
 Anything the summary does not say is listed under [Open questions](#open-questions) and marked **(assumption)**.
 
 Priority uses MoSCoW: **M**ust, **S**hould, **C**ould.
@@ -36,7 +36,7 @@ The domain is still a **placeholder** (`OrderEvent`). The real message schema an
 |---|---|---|---|
 | G1 | Nothing calls an external HTTP service | The core job, "call the EU linking service", is untested | Closed: stub + failure policy tests (contract still assumed) |
 | G2 | No Postgres | The team is installing Postgres locally, so the service will probably persist data | Closed: Flyway + store tested on H2 and real Postgres |
-| G3 | Java 17 / Spring Boot 3.3.5, not Java 21 | Team starts on Java 21 | Closed: Java 21 (Spring Boot 3.3.5) |
+| G3 | Java 17 / Spring Boot 3.3.5, not Java 21 | Team starts on Java 21 | Closed: Java 21 (plain Java, no Spring, D10) |
 | G4 | Docker, not Podman | Team will use Podman; Testcontainers and compose behave differently there | Open: written down, **not verified** (no Podman available) |
 | G5 | Confluent serializers only | AWS MSK's built-in registry is AWS Glue Schema Registry, which uses a different wire format | Partly: swap points isolated; Glue itself not tried |
 | G6 | No MSK / AWS authentication or config tests | AWS service is undecided, but MSK auth (IAM / SASL, TLS) will differ from local plaintext | Open: needs the AWS decision |
@@ -136,12 +136,12 @@ acceptance criteria met; **Not verified** = written but never run; **Not done** 
 
 | ID | Requirement | Pri | Acceptance criteria |
 |---|---|---|---|
-| R18 | Java 21 is the build and runtime baseline | M | `java.version` = 21; CI runs on Java 21; Spring Boot version supports Java 21 |
-| R19 | A migration path to Java 25 / Spring 7 / Jackson 3 is kept visible | C | Optional CI job on Java 25; a note listing the breaking changes found. Decision is the client's **(see open questions)** |
+| R18 | Java 21 is the build and runtime baseline | M | `maven.compiler.release` = 21; CI runs on Java 21 |
+| R19 | A migration path to Java 25 / Jackson 3 is kept visible | C | Optional CI job on Java 25; a note listing the breaking changes found. Decision is the client's **(see open questions)** |
 | R20 | The stack runs under Podman | M | `podman compose up` starts Kafka, Schema Registry and Postgres; Testcontainers tests pass with Podman's socket; steps documented in README |
 | R21 | The compose file is verified | M | `docker-compose.yml` actually run and checked (Kafka reachable on 9092, registry on 8081) |
 | R22 | Build tool decision recorded | S | Short decision note: Maven kept (declarative, already in use) or Gradle chosen, with reasons |
-| R23 | Configuration separates local, test and AWS | M | Spring profiles / environment variables for bootstrap servers, registry URL, auth; no secrets in the repo |
+| R23 | Configuration separates local, test and AWS | M | environment variables (`AppConfig.fromEnv`) for bootstrap servers, registry URL, auth; no secrets in the repo |
 
 ### 4.6 AWS readiness
 
@@ -190,7 +190,7 @@ These block or change the requirements above; the client or team needs to answer
 | Q5 | Does the service store anything in Postgres, and what? Migrations tool? | R12-R14 |
 | Q6 | What should happen to a message the linking service permanently rejects (dead-letter, alert, manual replay)? | R3 |
 | Q7 | Expected volume and latency targets? | R33 |
-| Q8 | Java 21 or Java 25 for delivery? Which Spring Boot version does the client require? | R18-R19 |
+| Q8 | Java 21 or Java 25 for delivery? Does the client require a specific framework? | R18-R19 |
 | Q9 | Maven or Gradle: is the choice final? | R22 |
 | Q10 | Idempotency key: the framework uses `topic-partition-offset`, which collides if a topic is recreated or consumers move to another cluster (offsets restart). Is there a business key (or message id) to use instead? | R4 |
 

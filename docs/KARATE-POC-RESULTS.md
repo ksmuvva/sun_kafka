@@ -27,7 +27,7 @@ end-to-end event processing. How to use it: [KARATE-GUIDE.md](KARATE-GUIDE.md).
 
 ## Setup under test
 
-Java 21.0.13, Spring Boot 3.3.5, Karate 1.4.1, embedded Kafka (spring-kafka-test), in-memory Schema Registry (`mock://`),
+Java 21.0.13, Spring Boot 3.3.5 (this run predates the move to plain Java, D10), Karate 1.4.1, embedded Kafka (spring-kafka-test), in-memory Schema Registry (`mock://`),
 in-memory H2 database, fake linking service (WireMock 3.9.2). The real application runs on a random HTTP port.
 2 feature files, 9 scenarios, 98 lines of features.
 

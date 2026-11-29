@@ -4,7 +4,7 @@ This page describes the application that the Karate PoC tests, and the other tes
 Cucumber, Docker-based). **To use the Karate framework, start with the [main README](../README.md).**
 
 End-to-end test framework for a service that **consumes orders from Kafka and calls the  linking service**.
-Built with Spring Boot + Spring Kafka (Java 21, Maven). Messages are **Avro** checked by **Schema Registry**; processed
+Built in plain Java 21 with Maven (no Spring): kafka-clients, the JDK HTTP server and client, HikariCP + Flyway. Messages are **Avro** checked by **Schema Registry**; processed
 records are remembered in **Postgres**. The linking service is faked with WireMock, so everything runs in tests without
 Docker; Docker adds real-broker and real-database checks.
 
@@ -43,8 +43,8 @@ Requirements, gaps and the status of each: [REQUIREMENTS.md](REQUIREMENTS.md). D
 | Linking service answers 5xx, 408, 429, times out, or is unreachable | Retried 2 more times (200 ms apart, 3 attempts total), then `orders.DLT` |
 | Message is not valid Avro (poison pill) | **No retry.** Straight to `orders.DLT`; later messages are not blocked |
 
-Dead-lettered records keep the exception details in their headers. Rules live in `KafkaErrorHandlingConfig`. The
-`Seek to current after exception` ERROR lines in test logs are Spring's normal redelivery mechanism, not failures.
+Dead-lettered records keep the exception details in their headers. Rules live in `ConsumerRunner`. `WARN ... failed (attempt n of 3), retrying` lines in test logs are the
+retry rules working, not failures.
 
 ### 3. How the tests are built
 | Layer | Broker / registry / database / linking service | Docker? |
@@ -68,7 +68,7 @@ code runs in every layer; only what sits underneath changes.
 | `config/` | Topics (`orders`, `orders.DLT`) and the error handler |
 | `src/main/resources/application.yml` | All settings; environment variables listed below |
 | `test/.../support/` | `OrderEvents` (builders), `TopicReader` (raw consumer), `LinkingStub` (fake linking service) |
-| `test/.../KafkaE2ETestBase` | Shared Spring + embedded broker setup for JUnit tests |
+| `test/.../KafkaE2ETestBase` | Shared JUnit base class; uses the one embedded broker started by `TestEnvironment` |
 | `test/.../bdd/`, `src/test/resources/features/` | Cucumber runner, steps and Gherkin features |
 | `docker-compose.yml` | Local Kafka + Schema Registry + Postgres |
 | `.github/workflows/ci.yml`, `.github/dependabot.yml` | CI and weekly dependency updates |
@@ -111,7 +111,7 @@ The Karate framework has its own step-by-step README: [../README.md](../README.m
 ## Run the app against local services
 ```bash
 docker compose up -d          # Kafka :9092, Schema Registry :8081, Postgres :5432  (or: podman compose up -d)
-mvn spring-boot:run
+mvn compile exec:java
 ```
 | Environment variable | Default | Meaning |
 |---|---|---|
@@ -133,14 +133,14 @@ and `TESTCONTAINERS_RYUK_DISABLED=true`.
 - **Change the event**: edit `OrderEvent.avsc`. A new field **must have a default** (like `currency`) so old data stays
   readable; the registry rejects breaking changes.
 - **Change the linking contract**: edit `LinkingClient` only (path, body, headers, which statuses are retryable).
-- **Change retry behaviour**: `KafkaErrorHandlingConfig` (`FixedBackOff(200L, 2L)`, non-retryable exception list).
+- **Change retry behaviour**: `ConsumerRunner` plus `MAX_RETRIES` / `RETRY_BACKOFF_MS` (defaults 2 and 200 ms; non-retryable exceptions are listed in `ConsumerRunner.handle`).
 - **Switch schema registry** (e.g. to AWS Glue Schema Registry, which has a different message format): change the
-  serializer/deserializer classes and registry settings in `application.yml` and the dependency in `pom.xml`. The
-  dead-letter publisher follows `spring.kafka.producer.value-serializer`. Not tried with Glue yet.
+  serializer/deserializer classes in `OrderProducer` and `ConsumerRunner` and the dependency in `pom.xml`. The
+  dead-letter publisher copies the original bytes, so it needs no change. Not tried with Glue yet.
 
 ## Build notes
 - The Confluent Avro serializer is published only on `https://packages.confluent.io/maven/` (declared in `pom.xml`); a
   network that blocks that host cannot resolve dependencies.
 - `commons-compress` is pinned in `pom.xml` because the version Avro pulls in breaks Testcontainers.
-- Tests that start their own Spring context get their own database (random name), because each embedded Kafka broker
-  restarts offsets at 0 and the idempotency keys would otherwise collide across contexts.
+- `TestEnvironment` starts one embedded broker and one in-memory database per JVM, shared by JUnit, Cucumber and Karate.
+  Tests therefore use unique ids and message texts, and the database is never reused across brokers (offsets restart at 0).

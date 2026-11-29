@@ -7,9 +7,10 @@ Short records of choices made while building the framework. Change one by editin
 JaCoCo and the Confluent repository. **Trade-off:** less customisable than Gradle. **Revisit if:** the client requires
 Gradle or the build needs scripting (Q9).
 
-## D2. Java 21 with Spring Boot 3.3.5
-**Why:** the team starts on Java 21. **Not decided:** Java 25 / Spring 7 / Jackson 3 (Q8); an optional CI job on Java 25
-can show what breaks when that decision is made.
+## D2. Java 21, plain Java (no Spring)
+**Why:** the team starts on Java 21, and the framework is small enough that Spring added more to learn than it saved.
+The app uses kafka-clients, the JDK HTTP server and client, HikariCP + Flyway and Jackson directly (see D10).
+**Not decided:** Java 25 / Jackson 3 (Q8); an optional CI job on Java 25 can show what breaks when that decision is made.
 
 ## D3. Tests use an embedded broker, an in-memory registry and H2; Docker tests cover the real thing
 **Why:** most tests then run in seconds with no Docker, on a laptop or CI. `KafkaContainerTest` and
@@ -29,14 +30,14 @@ crashes between the link and the record, the redelivery calls the linking servic
 **Known weakness:** offsets restart if a topic is recreated or consumers move to another cluster, which would wrongly
 skip new records. A business key would be safer (Q10).
 
-## D6. One test database per Spring context
-Each Spring test context starts its own embedded Kafka broker, whose offsets start at 0. A shared database made the
-second context skip a brand-new record as "already processed". The test profile therefore uses a random in-memory
-database name per context.
+## D6. One test database per embedded broker
+The embedded Kafka broker's offsets start at 0, so a database that outlives a broker would skip a brand-new record as
+"already processed". `TestEnvironment` therefore starts one broker and one in-memory H2 database (random name) together,
+once per JVM, and JUnit, Cucumber and Karate all share them (so tests use unique ids and message texts).
 
 ## D7. The schema registry is a configuration choice
-Serializer classes and the registry URL are in `application.yml`; the dead-letter publisher reuses the configured value
-serializer. Moving to AWS Glue Schema Registry (a different message format) should need a dependency and configuration
+The serializer classes are set in `OrderProducer` and `ConsumerRunner`, and the registry URL comes from
+`SCHEMA_REGISTRY_URL`. Moving to AWS Glue Schema Registry (a different message format) should need a dependency and configuration
 change, not code changes. Not tried (Q4).
 
 ## D8. Karate is a proof of concept next to Cucumber, not a replacement
@@ -50,3 +51,11 @@ Ponytail (plugin) and graphify (code knowledge graph) are declared in `.claude/s
 itself is not committed (about 1 MB, rewritten whole on every build). The graphify hooks call `graphify` from `PATH` and
 silently do nothing when it is missing or no graph exists, so contributors who do not use them are unaffected. Absolute
 paths are avoided on purpose: graphify's own installer writes the path of whichever virtualenv ran it.
+
+## D10. Spring Boot removed; the framework is plain Java
+**Why:** the framework is a small consumer plus a test kit; Spring's auto-configuration hid how the pieces connect, and
+a test framework should be readable end to end. **What replaced it:** `ConsumerRunner` (poll loop, retries, dead-letter
+topic with the same rules as before), `HttpApi` (JDK `HttpServer`), `Database` (HikariCP + Flyway), `AppConfig`
+(environment variables), and an in-JVM Kafka broker from Kafka's own test kit instead of `spring-kafka-test`.
+**Trade-off:** retry/dead-letter handling is our code now, not a library's, so it has its own tests (`DeadLetterTest`,
+Cucumber failure scenarios). **Revisit if:** the team wants Boot's metrics, config binding or starter ecosystem.

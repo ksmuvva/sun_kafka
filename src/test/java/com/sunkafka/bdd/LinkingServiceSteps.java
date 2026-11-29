@@ -8,6 +8,7 @@ import com.sunkafka.consumer.OrderConsumer;
 import com.sunkafka.model.OrderEvent;
 import com.sunkafka.producer.OrderProducer;
 import com.sunkafka.support.LinkingStub;
+import com.sunkafka.support.TestEnvironment;
 import com.sunkafka.support.TopicReader;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
@@ -16,14 +17,11 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import java.time.Duration;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.kafka.test.EmbeddedKafkaBroker;
 
 public class LinkingServiceSteps {
 
-    @Autowired OrderProducer producer;
-    @Autowired OrderConsumer consumer;
-    @Autowired EmbeddedKafkaBroker embeddedKafka;
+    private final OrderProducer producer = TestEnvironment.get().producer();
+    private final OrderConsumer consumer = TestEnvironment.get().consumer();
 
     private OrderEvent order;
     private TopicReader deadLetters;
@@ -31,7 +29,7 @@ public class LinkingServiceSteps {
     @Before
     public void setUp() {
         consumer.reset();
-        deadLetters = new TopicReader(embeddedKafka.getBrokersAsString(), "orders.DLT");
+        deadLetters = new TopicReader(TestEnvironment.get().brokers(), "orders.DLT");
     }
 
     @After

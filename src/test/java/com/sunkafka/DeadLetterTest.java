@@ -39,19 +39,20 @@ class DeadLetterTest extends KafkaE2ETestBase {
     @Test
     void poisonPillIsDeadLetteredWithoutBlockingTheConsumer() throws Exception {
         var poisonKey = uniqueId();
+        var garbage = "{this is not json " + poisonKey;
         var goodId = uniqueId();
         try (var dlt = new TopicReader(brokers, "orders.DLT");
              var raw = new KafkaProducer<String, String>(Map.<String, Object>of(
                      ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers),
                      new StringSerializer(), new StringSerializer())) {
 
-            raw.send(new ProducerRecord<>("orders", poisonKey, "{this is not json")).get();
+            raw.send(new ProducerRecord<>("orders", poisonKey, garbage)).get();
             producer.send(valid(goodId)).join();
 
-            var records = dlt.await("{this is not json", 1, TIMEOUT);
+            var records = dlt.await(garbage, 1, TIMEOUT);
             assertThat(records).hasSize(1);
             assertThat(new String(records.get(0).value().getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8))
-                    .contains("{this is not json");
+                    .contains(garbage);
             // consumer is not stuck behind the bad record
             await().atMost(TIMEOUT).untilAsserted(() ->
                     assertThat(consumer.getReceived()).anyMatch(e -> e.getOrderId().equals(goodId)));

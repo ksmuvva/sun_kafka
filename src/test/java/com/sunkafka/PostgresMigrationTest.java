@@ -2,11 +2,10 @@ package com.sunkafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sunkafka.persistence.Database;
 import com.sunkafka.persistence.ProcessedMessageStore;
-import org.flywaydb.core.Flyway;
+import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -21,35 +20,37 @@ class PostgresMigrationTest {
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
-    private JdbcTemplate migrate() {
-        var flyway = Flyway.configure()
-                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .load();
-        flyway.migrate();
-        return new JdbcTemplate(new DriverManagerDataSource(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+    private Database database() {
+        return new Database(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     }
 
     @Test
-    void migrationsApplyToAnEmptyDatabaseAndAreRepeatable() {
-        var jdbc = migrate();
-        migrate(); // running again must be a no-op, not an error
-
-        Integer tables = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'processed_message'", Integer.class);
-        assertThat(tables).isEqualTo(1);
+    void migrationsApplyToAnEmptyDatabaseAndAreRepeatable() throws SQLException {
+        try (Database first = database()) {
+            assertThat(first.isUp()).isTrue();
+        }
+        // a second start must find nothing to do, not fail
+        try (Database second = database(); var connection = second.dataSource().getConnection();
+             var statement = connection.createStatement();
+             var rows = statement.executeQuery(
+                     "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'processed_message'")) {
+            rows.next();
+            assertThat(rows.getInt(1)).isEqualTo(1);
+        }
     }
 
     @Test
     void storeRemembersRecordsAndIgnoresDuplicates() {
-        var store = new ProcessedMessageStore(migrate());
-        String key = ProcessedMessageStore.keyOf("orders", 1, 42L);
+        try (Database database = database()) {
+            var store = new ProcessedMessageStore(database.dataSource());
+            String key = ProcessedMessageStore.keyOf("orders", 1, 42L);
 
-        assertThat(store.isProcessed(key)).isFalse();
-        store.record(key, "o-pg-1");
-        store.record(key, "o-pg-1"); // duplicate: must not throw
+            assertThat(store.isProcessed(key)).isFalse();
+            store.record(key, "o-pg-1");
+            store.record(key, "o-pg-1"); // duplicate: must not throw
 
-        assertThat(store.isProcessed(key)).isTrue();
-        assertThat(store.countForOrder("o-pg-1")).isEqualTo(1);
+            assertThat(store.isProcessed(key)).isTrue();
+            assertThat(store.countForOrder("o-pg-1")).isEqualTo(1);
+        }
     }
 }

@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 import com.sunkafka.consumer.OrderConsumer;
 import com.sunkafka.model.OrderEvent;
 import com.sunkafka.producer.OrderProducer;
+import com.sunkafka.support.TestEnvironment;
 import com.sunkafka.support.TopicReader;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
@@ -20,17 +21,14 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringSerializer;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.kafka.test.EmbeddedKafkaBroker;
 
 public class FailureHandlingSteps {
 
-    private static final String MALFORMED = "this-is-not-avro";
+    // unique per scenario: every test layer shares one dead-letter topic, so a fixed text could match another test's message
+    private final String malformed = "this-is-not-avro-" + uniqueId();
 
-    @Autowired OrderProducer producer;
-    @Autowired OrderConsumer consumer;
-    // this context's own broker (the system property is JVM-wide and may belong to another Spring context)
-    @Autowired EmbeddedKafkaBroker embeddedKafka;
+    private final OrderProducer producer = TestEnvironment.get().producer();
+    private final OrderConsumer consumer = TestEnvironment.get().consumer();
     private String brokers;
 
     private TopicReader deadLetters;
@@ -39,7 +37,7 @@ public class FailureHandlingSteps {
 
     @Before
     public void setUp() {
-        brokers = embeddedKafka.getBrokersAsString();
+        brokers = TestEnvironment.get().brokers();
         consumer.reset();
         deadLetters = new TopicReader(brokers, "orders.DLT");
     }
@@ -87,14 +85,14 @@ public class FailureHandlingSteps {
         try (var raw = new KafkaProducer<String, String>(
                 Map.<String, Object>of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers),
                 new StringSerializer(), new StringSerializer())) {
-            raw.send(new ProducerRecord<>("orders", uniqueId(), MALFORMED)).get();
+            raw.send(new ProducerRecord<>("orders", uniqueId(), malformed)).get();
         }
         producer.send(goodOrder).join();
     }
 
     @Then("the malformed message lands on the dead-letter topic within {int} seconds")
     public void malformedDeadLettered(int seconds) {
-        assertThat(deadLetters.await(MALFORMED, 1, Duration.ofSeconds(seconds))).hasSize(1);
+        assertThat(deadLetters.await(malformed, 1, Duration.ofSeconds(seconds))).hasSize(1);
     }
 
     @And("the valid order is still consumed")

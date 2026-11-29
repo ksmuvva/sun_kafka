@@ -1,39 +1,53 @@
 package com.sunkafka.producer;
 
+import com.sunkafka.config.AppConfig;
 import com.sunkafka.model.OrderEvent;
+import io.confluent.kafka.serializers.KafkaAvroSerializer;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.Producer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
-import org.springframework.stereotype.Service;
 
-@Service
-public class OrderProducer {
+/** Publishes orders as Avro, keyed by order id so all events of one order stay in order on one partition. */
+public final class OrderProducer implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(OrderProducer.class);
 
-    private final KafkaTemplate<String, OrderEvent> template;
+    private final Producer<String, OrderEvent> producer;
     private final String topic;
 
-    public OrderProducer(KafkaTemplate<String, OrderEvent> template, @Value("${app.topic}") String topic) {
-        this.template = template;
-        this.topic = topic;
+    public OrderProducer(AppConfig config) {
+        this.topic = config.topic();
+        this.producer = new KafkaProducer<>(Map.<String, Object>of(
+                "bootstrap.servers", config.bootstrapServers(),
+                "key.serializer", StringSerializer.class,
+                "value.serializer", KafkaAvroSerializer.class,
+                "schema.registry.url", config.schemaRegistryUrl(),
+                "acks", "all",
+                "enable.idempotence", true));
     }
 
-    /** Keyed by orderId so events for one order stay in one partition (ordering). */
-    public CompletableFuture<SendResult<String, OrderEvent>> send(OrderEvent event) {
-        return template.send(topic, event.getOrderId(), event)
-                .whenComplete((result, ex) -> {
-                    if (ex != null) {
-                        log.error("Failed to publish {}", event, ex);
-                    } else {
-                        log.info("Published {} to {}-{}@{}", event.getOrderId(),
-                                result.getRecordMetadata().topic(),
-                                result.getRecordMetadata().partition(),
-                                result.getRecordMetadata().offset());
-                    }
-                });
+    public CompletableFuture<RecordMetadata> send(OrderEvent event) {
+        CompletableFuture<RecordMetadata> result = new CompletableFuture<>();
+        producer.send(new ProducerRecord<>(topic, event.getOrderId(), event), (metadata, error) -> {
+            if (error != null) {
+                log.error("Failed to publish {}", event, error);
+                result.completeExceptionally(error);
+            } else {
+                log.info("Published {} to {}-{}@{}", event.getOrderId(), metadata.topic(), metadata.partition(), metadata.offset());
+                result.complete(metadata);
+            }
+        });
+        return result;
+    }
+
+    @Override
+    public void close() {
+        producer.close();
     }
 }

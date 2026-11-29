@@ -1,0 +1,23 @@
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} %-5level [%thread] %logger{20} - %msg%n</pattern>
+    </encoder>
+  </appender>
+  <!-- Kafka, ZooKeeper-free broker, Confluent clients and WireMock are very chatty: warnings only -->
+  <logger name="org.apache.kafka" level="WARN"/>
+  <logger name="kafka" level="WARN"/>
+  <logger name="state.change.logger" level="WARN"/>
+  <logger name="io.confluent" level="WARN"/>
+  <logger name="org.eclipse.jetty" level="WARN"/>
+  <logger name="wiremock" level="WARN"/>
+  <logger name="com.github.tomakehurst" level="WARN"/>
+  <logger name="org.testcontainers" level="INFO"/>
+  <logger name="com.zaxxer.hikari" level="WARN"/>
+  <logger name="org.flywaydb" level="WARN"/>
+  <!-- the application: retries and dead-lettering show up here -->
+  <logger name="com.sunkafka" level="INFO"/>
+  <root level="WARN">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>
