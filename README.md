@@ -273,6 +273,24 @@ Settings come from environment variables (`KAFKA_BOOTSTRAP_SERVERS`, `SCHEMA_REG
 application against local services: `docker compose up -d`, then `mvn compile exec:java`. The tests above never need
 this: they start everything themselves. (Running the app this way against real Kafka has not been verified yet.)
 
+## Questions that came up in the demo
+
+**Where does the code run? Is it Docker?** On the machine that runs the command, in one Java process, with no Docker.
+`mvn test` (and the launcher scripts) start an embedded Kafka broker on a random free port, an in-memory Schema
+Registry and database, a fake linking service and the application, all inside that process. Port **9092** is the default
+for a *separate* Kafka, such as the one `docker compose up -d` starts; the tests do not use it. Docker is used only
+by the two optional Testcontainers tests (real Kafka and Postgres) and by CI.
+
+**Is the Kafka consumer created once?** Yes. The application's consumer (`ConsumerRunner`) is created once at startup
+and reads in the background on its own thread (`order-consumer`), handing each record to `OrderConsumer`; it is not
+created per event. The Karate helper (`KafkaSupport`) used to create a producer for every published event and a consumer
+for every read; it now creates one producer and one background reader (`karate-kafka-reader`) at the start of the run and
+reuses them (`KafkaSupportTest` checks this).
+
+**Gradle instead of Maven?** A starter Gradle project with the Karate, Kafka and PostgreSQL dependencies and an
+empty `features` folder is in [karate-kafka-gradle/](karate-kafka-gradle/); the Maven-to-Gradle mapping is in
+[docs/GRADLE-MIGRATION.md](docs/GRADLE-MIGRATION.md).
+
 ## Limits of this proof of concept
 
 - Runs on an **embedded** Kafka broker and in-memory registry and database. It has not been run through Karate against
@@ -287,4 +305,5 @@ this: they start everything themselves. (Running the app this way against real K
 | [docs/KARATE-GUIDE.md](docs/KARATE-GUIDE.md) | Writing scenarios, every helper in detail, Karate versus Cucumber |
 | [docs/KARATE-POC-RESULTS.md](docs/KARATE-POC-RESULTS.md) | Measured results: timings, repeated runs, deliberate-breakage checks, findings |
 | [docs/PROJECT-OVERVIEW.md](docs/PROJECT-OVERVIEW.md) | The application being tested and every other test layer (JUnit, Cucumber, Docker) |
+| [docs/GRADLE-MIGRATION.md](docs/GRADLE-MIGRATION.md) | Moving from Maven to Gradle, with a starter project |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/DECISIONS.md](docs/DECISIONS.md) | Requirement status and design decisions |
