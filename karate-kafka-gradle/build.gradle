@@ -1,0 +1,53 @@
+// Starter Gradle build for Karate + Kafka + PostgreSQL tests.
+// Converted from the dependencies in the repository's pom.xml (see docs/GRADLE-MIGRATION.md for the full mapping).
+// No Spring or Spring Boot: Karate drives the tests, kafka-clients talks to Kafka, the PostgreSQL JDBC driver lets
+// a feature file check the database.
+
+plugins {
+    id 'java'
+}
+
+group = 'com.sunkafka'
+version = '0.1.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+    // Only needed once Avro messages and Schema Registry are added (io.confluent:kafka-avro-serializer):
+    // maven { url = uri('https://packages.confluent.io/maven/') }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+ext {
+    karateVersion = '1.4.1'      // pom.xml: karate.version
+    kafkaVersion = '3.7.1'       // pom.xml: kafka.version
+    postgresVersion = '42.7.4'   // pom.xml: postgresql.version
+}
+
+dependencies {
+    // Karate (Cucumber-style feature files + JUnit 5 runner)
+    testImplementation "com.intuit.karate:karate-junit5:${karateVersion}"
+
+    // Kafka: producer and consumer clients, called from Karate through Java interop
+    testImplementation "org.apache.kafka:kafka-clients:${kafkaVersion}"
+
+    // PostgreSQL: JDBC driver, so a feature can query the database (e.g. the processed_message table)
+    testImplementation "org.postgresql:postgresql:${postgresVersion}"
+
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Karate keeps feature files next to the test resources. Put them in src/test/resources/features.
+test {
+    useJUnitPlatform()
+    // always re-run: the tests talk to external systems, so "up to date" would be misleading
+    outputs.upToDateWhen { false }
+    systemProperty 'karate.env', System.getProperty('karate.env', 'local')
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        showStandardStreams = false
+    }
+}
