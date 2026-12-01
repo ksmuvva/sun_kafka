@@ -24,6 +24,15 @@ jobs:
               exit 1
             fi
           done
+      # If the Maven test run itself fails, put surefire's own diagnostics into the log so they can be read there.
+      - name: Show surefire dump files
+        if: failure()
+        run: |
+          ls -la target/surefire-reports/ | head -60
+          for f in target/surefire-reports/*.dump target/surefire-reports/*.dumpstream target/surefire-reports/*-jvmRun*.dump*; do
+            [ -f "$f" ] && { echo "=== $f"; head -c 6000 "$f"; echo; }
+          done
+          true
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
