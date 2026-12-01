@@ -67,6 +67,7 @@ record's partition and then committed every position, so records in other partit
 (found in review of PR #20). `ConsumerRunner.processBatch` now commits only the offset after each handled record
 (processed, or published to the dead-letter topic), and rewinds every partition that still has an unhandled record
 before committing. A failed commit or a rebalance therefore means a redelivery, which the processed-record check
-skips: at-least-once, never skipped. **Tested:** `ConsumerRunnerOffsetsTest` (Kafka's `MockConsumer`, so synthetic;
+skips: at-least-once, never skipped. Flow diagram: [consumer-offsets-flow.drawio](consumer-offsets-flow.drawio) (open it in draw.io).
+**Tested:** `ConsumerRunnerOffsetsTest` (Kafka's `MockConsumer`, so synthetic;
 real-broker behaviour is covered by the embedded-broker tests). **Not tested:** a real broker with the dead-letter
 topic unavailable.
