@@ -67,7 +67,8 @@ code runs in every layer; only what sits underneath changes.
 | `web/OrderController`, `health/KafkaHealthIndicator` | HTTP endpoint and Kafka health check |
 | `config/` | Topics (`orders`, `orders.DLT`) and the error handler |
 | `src/main/resources/application.yml` | All settings; environment variables listed below |
-| `test/.../support/` | `OrderEvents` (builders), `TopicReader` (raw consumer), `LinkingStub` (fake linking service) |
+| `test/.../karate/KafkaSupport` | One shared Kafka producer and one background reader for tests (JUnit, Cucumber and Karate): publish raw or Avro messages, read the dead-letter topic |
+| `test/.../support/` | `OrderEvents` (builders), `LinkingStub` (fake linking service) |
 | `test/.../KafkaE2ETestBase` | Shared JUnit base class; uses the one embedded broker started by `TestEnvironment` |
 | `test/.../bdd/`, `src/test/resources/features/` | Cucumber runner, steps and Gherkin features |
 | `docker-compose.yml` | Local Kafka + Schema Registry + Postgres |

@@ -123,7 +123,7 @@ Use `* eval` for calls whose result you ignore, `* def x = ...` when you need th
 |---|---|---|
 | Tests from | outside: real HTTP calls to the running app | inside: calls Java code and beans directly |
 | HTTP testing | built in (`path`, `request`, `method`, `match`, JSON matching) | would need a library and step code |
-| Kafka | helper class needed | helper classes needed (`TopicReader`, steps) |
+| Kafka | helper class needed | helper classes needed (`KafkaSupport`, steps) |
 | Steps | written in the feature file; no step classes | every phrase needs a Java step definition |
 | Reads like | scripted checks with JSON matching | plain-English business wording |
 | Needs from the app | a running server | nothing; works on beans |

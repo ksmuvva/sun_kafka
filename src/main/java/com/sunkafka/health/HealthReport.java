@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** The JSON shown at /actuator/health: overall status plus one entry each for Kafka and the database. */
-public final class HealthReport {
+public final class HealthReport implements AutoCloseable {
 
     private final KafkaHealth kafka;
     private final Database database;
@@ -13,6 +13,11 @@ public final class HealthReport {
     public HealthReport(KafkaHealth kafka, Database database) {
         this.kafka = kafka;
         this.database = database;
+    }
+
+    @Override
+    public void close() {
+        kafka.close();
     }
 
     public Report check() {

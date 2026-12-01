@@ -5,12 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.sunkafka.consumer.OrderConsumer;
+import com.sunkafka.karate.KafkaSupport;
 import com.sunkafka.model.OrderEvent;
 import com.sunkafka.producer.OrderProducer;
 import com.sunkafka.support.LinkingStub;
 import com.sunkafka.support.TestEnvironment;
-import com.sunkafka.support.TopicReader;
-import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Given;
@@ -24,17 +23,10 @@ public class LinkingServiceSteps {
     private final OrderConsumer consumer = TestEnvironment.get().consumer();
 
     private OrderEvent order;
-    private TopicReader deadLetters;
 
     @Before
     public void setUp() {
         consumer.reset();
-        deadLetters = new TopicReader(TestEnvironment.get().brokers(), "orders.DLT");
-    }
-
-    @After
-    public void tearDown() {
-        deadLetters.close();
     }
 
     @Given("a valid order")
@@ -72,7 +64,7 @@ public class LinkingServiceSteps {
 
     @Then("the order lands on the dead-letter topic within {int} seconds")
     public void deadLettered(int seconds) {
-        assertThat(deadLetters.await(order.getOrderId(), 1, Duration.ofSeconds(seconds))).hasSize(1);
+        assertThat(KafkaSupport.deadLetters(order.getOrderId(), 1, Duration.ofSeconds(seconds))).hasSize(1);
     }
 
     @And("the linking service received {int} call(s) for that order")

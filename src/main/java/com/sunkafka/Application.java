@@ -30,6 +30,7 @@ public final class Application implements AutoCloseable {
     private final OrderProducer producer;
     private final OrderConsumer consumer;
     private final ConsumerRunner consumerRunner;
+    private final HealthReport health;
     private final HttpApi httpApi;
 
     private Application(AppConfig config) {
@@ -43,8 +44,8 @@ public final class Application implements AutoCloseable {
             LinkingClient linking = new LinkingClient(config.linkingBaseUrl(), config.linkingConnectTimeout(), config.linkingReadTimeout());
             this.consumer = new OrderConsumer(validator, linking, store);
             this.consumerRunner = new ConsumerRunner(config, consumer);
-            this.httpApi = new HttpApi(config.httpPort(), validator, producer,
-                    new HealthReport(new KafkaHealth(config.bootstrapServers(), Duration.ofSeconds(2)), database));
+            this.health = new HealthReport(new KafkaHealth(config.bootstrapServers(), Duration.ofSeconds(2)), database);
+            this.httpApi = new HttpApi(config.httpPort(), validator, producer, health);
         } catch (RuntimeException e) {
             database.close();
             throw e;
@@ -70,6 +71,7 @@ public final class Application implements AutoCloseable {
     public void close() {
         quietly(httpApi::close);
         quietly(consumerRunner::close);
+        quietly(health::close);
         quietly(producer::close);
         quietly(database::close);
     }

@@ -1,6 +1,7 @@
 package com.sunkafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.sunkafka.health.KafkaHealth;
 import com.sunkafka.support.HttpTestClient;
@@ -41,9 +42,38 @@ class HealthTest extends KafkaE2ETestBase {
 
     @Test
     void kafkaCheckIsDownWhenTheBrokerCannotBeReached() {
-        var result = new KafkaHealth("localhost:1", Duration.ofMillis(500)).check();
+        try (var health = new KafkaHealth("localhost:1", Duration.ofMillis(500))) {
+            var result = health.check();
 
-        assertThat(result.up()).isFalse();
-        assertThat(result.details()).containsKey("error");
+            assertThat(result.up()).isFalse();
+            assertThat(result.details()).containsKey("error");
+        }
+    }
+
+    private static java.util.Set<String> adminClientThreads() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.getName().startsWith("kafka-admin-client-thread") && t.isAlive())
+                .map(Thread::getName)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Test
+    void everyCheckReusesOneKafkaClientAndCloseReleasesIt() {
+        var before = adminClientThreads();
+
+        try (var health = new KafkaHealth("localhost:1", Duration.ofMillis(300))) {
+            health.check();
+            var afterFirstCheck = adminClientThreads();
+            assertThat(afterFirstCheck).hasSize(before.size() + 1);
+
+            for (int i = 0; i < 4; i++) {
+                health.check();
+            }
+
+            // the same client is still the only one: before the fix every check created (and closed) a new one
+            assertThat(adminClientThreads()).isEqualTo(afterFirstCheck);
+        }
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(adminClientThreads()).isEqualTo(before));
     }
 }
