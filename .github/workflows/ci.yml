@@ -30,6 +30,7 @@ jobs:
         with:
           name: reports
           path: |
+            target/surefire-reports/
             target/cucumber-reports/
             target/karate-reports/
             target/site/jacoco/
