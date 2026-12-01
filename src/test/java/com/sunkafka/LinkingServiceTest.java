@@ -4,8 +4,8 @@ import static com.sunkafka.support.OrderEvents.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.sunkafka.karate.KafkaSupport;
 import com.sunkafka.support.LinkingStub;
-import com.sunkafka.support.TopicReader;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
@@ -34,11 +34,9 @@ class LinkingServiceTest extends KafkaE2ETestBase {
     void serverErrorIsRetriedThenDeadLettered() {
         var event = valid(uniqueId());
         LinkingStub.failWith(event.getOrderId(), 503);
-        try (var dlt = new TopicReader(brokers, "orders.DLT")) {
-            producer.send(event).join();
+        producer.send(event).join();
 
-            assertThat(dlt.await(event.getOrderId(), 1, TIMEOUT)).hasSize(1);
-        }
+        assertThat(KafkaSupport.deadLetters(event.getOrderId(), 1, TIMEOUT)).hasSize(1);
         // 1 initial attempt + 2 retries, each one reached the linking service
         assertThat(consumer.attemptsFor(event.getOrderId())).isEqualTo(3);
         assertThat(LinkingStub.requestsFor(event.getOrderId())).hasSize(3);
@@ -50,11 +48,9 @@ class LinkingServiceTest extends KafkaE2ETestBase {
     void tooManyRequestsIsTreatedAsTemporary() {
         var event = valid(uniqueId());
         LinkingStub.failWith(event.getOrderId(), 429);
-        try (var dlt = new TopicReader(brokers, "orders.DLT")) {
-            producer.send(event).join();
+        producer.send(event).join();
 
-            assertThat(dlt.await(event.getOrderId(), 1, TIMEOUT)).hasSize(1);
-        }
+        assertThat(KafkaSupport.deadLetters(event.getOrderId(), 1, TIMEOUT)).hasSize(1);
         assertThat(LinkingStub.requestsFor(event.getOrderId())).hasSize(3);
     }
 
@@ -74,11 +70,9 @@ class LinkingServiceTest extends KafkaE2ETestBase {
     void rejectionIsNotRetriedAndGoesStraightToDeadLetter() {
         var event = valid(uniqueId());
         LinkingStub.failWith(event.getOrderId(), 400);
-        try (var dlt = new TopicReader(brokers, "orders.DLT")) {
-            producer.send(event).join();
+        producer.send(event).join();
 
-            assertThat(dlt.await(event.getOrderId(), 1, TIMEOUT)).hasSize(1);
-        }
+        assertThat(KafkaSupport.deadLetters(event.getOrderId(), 1, TIMEOUT)).hasSize(1);
         assertThat(consumer.attemptsFor(event.getOrderId())).isEqualTo(1);
         assertThat(LinkingStub.requestsFor(event.getOrderId())).hasSize(1);
     }
@@ -87,11 +81,9 @@ class LinkingServiceTest extends KafkaE2ETestBase {
     void slowLinkingServiceTimesOutAndIsRetried() {
         var event = valid(uniqueId());
         LinkingStub.delay(event.getOrderId(), 1500); // read timeout in tests is 500 ms
-        try (var dlt = new TopicReader(brokers, "orders.DLT")) {
-            producer.send(event).join();
+        producer.send(event).join();
 
-            assertThat(dlt.await(event.getOrderId(), 1, Duration.ofSeconds(30))).hasSize(1);
-        }
+        assertThat(KafkaSupport.deadLetters(event.getOrderId(), 1, Duration.ofSeconds(30))).hasSize(1);
         assertThat(LinkingStub.requestsFor(event.getOrderId())).hasSize(3);
     }
 

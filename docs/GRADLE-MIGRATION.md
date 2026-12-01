@@ -17,7 +17,7 @@ Folder layout: `build.gradle`, `settings.gradle`, the Gradle wrapper, `src/test/
 feature file) and an empty `src/test/resources/features/` for the feature files. Run it with `./gradlew test` (needs
 Java 21). With no feature files the run passes with zero scenarios.
 
-It was checked by running `gradle test` (Gradle 8.14.3, Java 21) with the empty features folder, and once with a
+CI runs `./gradlew test` for it in its own job (`gradle-starter`). It was checked by running `gradle test` (Gradle 8.14.3, Java 21) with the empty features folder, and once with a
 throwaway feature that loaded a Kafka class and the PostgreSQL driver to confirm both are on the classpath. The throwaway
 feature is not in the repository. It was **not** run against a real Kafka or PostgreSQL.
 

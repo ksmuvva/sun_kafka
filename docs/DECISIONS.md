@@ -71,3 +71,15 @@ skips: at-least-once, never skipped. Flow diagram: [consumer-offsets-flow.drawio
 **Tested:** `ConsumerRunnerOffsetsTest` (Kafka's `MockConsumer`, so synthetic;
 real-broker behaviour is covered by the embedded-broker tests). **Not tested:** a real broker with the dead-letter
 topic unavailable.
+
+## D12. Create Kafka clients once and shut down in one order
+**Why:** demo feedback asked that a Kafka consumer be created once, not for every event. The application's own consumer
+(`ConsumerRunner`) and producers already were. Changed: the Karate and test helper `KafkaSupport` (one producer and
+one background reader, shared by JUnit, Cucumber and Karate; the per-test `TopicReader` is gone) and the health check
+(`KafkaHealth` reuses one admin client). If the helper's reader fails, every read throws instead of answering from a
+frozen log, and a failed start closes everything it opened (review findings on #24). In the test environment one shutdown
+hook stops the helper's clients, then the application, then the broker, because separate hooks run at the same time.
+**Not proven:** one CI run failed once while the test JVM was shutting down, after all tests had passed, and could not be
+reproduced. The ordered shutdown removes one plausible cause; if it happens again, collect the surefire dump files from the
+CI artifact.
+

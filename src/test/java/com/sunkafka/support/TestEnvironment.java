@@ -3,6 +3,7 @@ package com.sunkafka.support;
 import com.sunkafka.Application;
 import com.sunkafka.config.AppConfig;
 import com.sunkafka.consumer.OrderConsumer;
+import com.sunkafka.karate.KafkaSupport;
 import com.sunkafka.persistence.ProcessedMessageStore;
 import com.sunkafka.producer.OrderProducer;
 import java.time.Duration;
@@ -39,6 +40,7 @@ public final class TestEnvironment {
                 .dbPassword("")
                 .httpPort(0)
                 .build());
+        KafkaSupport.init(kafka.bootstrapServers());
         Runtime.getRuntime().addShutdownHook(new Thread(this::close, "test-environment-shutdown"));
     }
 
@@ -56,11 +58,19 @@ public final class TestEnvironment {
     public String brokers() { return kafka.bootstrapServers(); }
     public int httpPort() { return app.httpPort(); }
 
+    /**
+     * One shutdown hook, one fixed order: the test helper's Kafka clients first, then the application, then the broker.
+     * (Separate hooks run at the same time, so a client could be closing while its broker disappeared.)
+     */
     private void close() {
         try {
-            app.close();
+            KafkaSupport.close();
         } finally {
-            kafka.close();
+            try {
+                app.close();
+            } finally {
+                kafka.close();
+            }
         }
     }
 }
