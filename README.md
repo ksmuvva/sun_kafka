@@ -27,9 +27,14 @@ fail on purpose (6), write your own (7), and run everything (8). About 15 minute
 | Git | any | `git --version` |
 | Internet, first run only | to download dependencies from Maven Central and `packages.confluent.io` | |
 
-Not needed: Docker, Kafka, a database, any open port (everything uses random ports). Docker is needed only for the optional
-[real-services mode](#run-the-same-tests-against-real-kafka-schema-registry-and-postgresql). Tested on Linux with Java 21.0.13 and
-Maven 3.9.11; macOS and Windows were not tested.
+**Not needed for the default run:** Docker, Kafka, a database, or any open port. Everything runs inside one Java process and
+uses random ports.
+
+**Docker is needed only** for the optional
+[real-services mode](#run-the-same-tests-against-real-kafka-schema-registry-and-postgresql).
+
+**Where it has been tested:** Linux, locally with Java 21 and Maven 3.9, and on GitHub's CI (Ubuntu, Java 21). The macOS and
+Windows launcher scripts have not been run on those systems.
 
 ### Windows: one-click option (experimental)
 
