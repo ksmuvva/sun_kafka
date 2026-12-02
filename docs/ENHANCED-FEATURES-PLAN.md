@@ -141,7 +141,13 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
 - [ ] **T12 Repeat the suite N times and report the failure rate** (Low for a script, Medium as a CI workflow). *Done when:*
   a report of at least 50 runs exists.
 - [ ] **T13 Throughput and lag baseline** (Low to Medium). Kafka's `kafka-producer-perf-test.sh`, then record consumer lag.
-- [ ] **T14 Nightly chaos run in CI** (Medium). A separate workflow, kept apart from the fast per-push checks. *Needs:* T3 to T8.
+- [x] **T14 Nightly chaos run in CI** (Medium). A separate workflow, kept apart from the fast per-push checks. *Needs:* T3 to T8.
+  *Evidence:* `.github/workflows/nightly-chaos.yml` repeats the six failure scenarios (service outages, broker restart,
+  database outage, rebalance, dead-letter topic failure, process crash; 8 test cases) on the compose backend, using
+  `scripts/repeat-suite.sh`, and uploads the report. Triggers: nightly, manual dispatch with the number of repeats, and on a
+  pull request that changes the workflow or the script. Its first run, on this pull request, passed: 1 run, 8 test cases,
+  321 s, report produced. Limit: the nightly *schedule* only fires once the workflow is on the default branch, so the
+  scheduled trigger itself is not shown until after the merge; the manual and pull-request triggers are.
 - [ ] **T15 Findings write-up** (Low to Medium). What was tested, what was found, what each result proves and does not
   prove; decision records for any behaviour change. *Needs:* everything above.
 
