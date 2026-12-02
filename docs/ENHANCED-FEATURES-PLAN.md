@@ -121,8 +121,21 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   its partition for ever. Also passes in the CI `real-services` job on the compose backend (10.1 s, not skipped; whole
   job 122 tests, 0 failures, 0 skipped). One earlier CI run failed only on `KafkaContainerTest` (a Testcontainers image
   failed to start on the runner); the next run of the same code was green.
-- [ ] **T8 Crash between the linking call and saving the record** (High). Needs the consumer as a separate process that can
+- [x] **T8 Crash between the linking call and saving the record** (High). Needs the consumer as a separate process that can
   be killed at a controlled moment. *Needs:* T1, T3.
+  *Evidence:* `CrashRecoveryTest` starts the real application (`com.sunkafka.App`) as a second operating-system process in the
+  same consumer group (`ChildConsumer`), picks an order whose key lands on a partition the child owns, holds a PostgreSQL
+  `SHARE` lock on `processed_message` so the child links the order but its `INSERT` waits, then `kill -9`s the child. The
+  surviving consumer takes the partition over after the session timeout, links the order a second time with the same
+  `Idempotency-Key`, and records it: all four guarantees hold. 3 of 3 local runs pass on real Kafka and PostgreSQL, and it
+  passes in the CI `real-services` job on the compose backend (52.7 s, not skipped; whole job 123 tests, 0 failures, 0
+  skipped). With the idempotency key made different on every attempt (defect put in on purpose) it fails with "linked under
+  2 different keys" (G2). **Result: no defect found.** Test-design finding: a killed client's `INSERT` that is already
+  waiting for a lock is *not* cancelled by PostgreSQL; once the lock was released it completed and saved the record, so the
+  first version of the test did not test a crash at all. The test now terminates that orphaned backend before releasing the
+  lock. Limits: one crash point (after the linking call, before the save); a crash after the save but before the offset
+  commit is covered by redelivery tests but not by a process kill; needs real services (the database must be reachable from
+  the child process).
 
 ### Milestone 5: evidence and reporting
 - [ ] **T12 Repeat the suite N times and report the failure rate** (Low for a script, Medium as a CI workflow). *Done when:*
