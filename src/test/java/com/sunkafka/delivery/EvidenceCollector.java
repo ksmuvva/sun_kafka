@@ -49,11 +49,26 @@ public final class EvidenceCollector {
             }
         }
         List<LinkCall> calls = new ArrayList<>();
-        for (String id : ids) {
-            LinkingStub.requestsFor(id).forEach(r ->
-                    calls.add(new LinkCall(id, r.getHeader("Idempotency-Key"), r.getLoggedDate().getTime())));
+        long sequence = 0;
+        for (var request : LinkingStub.allCallsInArrivalOrder()) {
+            sequence++;
+            String id = orderIdOf(request.getBodyAsString());
+            if (id != null && ids.contains(id)) {
+                calls.add(new LinkCall(id, request.getHeader("Idempotency-Key"), sequence));
+            }
         }
         return new Evidence(produced, calls, deadLetters, processedRows(env, ids), committedOffsets(env), logEnds(env));
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static String orderIdOf(String body) {
+        try {
+            var node = JSON.readTree(body).get("orderId");
+            return node == null ? null : node.asText();
+        } catch (java.io.IOException e) {
+            return null;
+        }
     }
 
     private static List<ProcessedRow> processedRows(TestEnvironment env, Set<String> ids) {

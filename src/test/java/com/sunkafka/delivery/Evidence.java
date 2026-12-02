@@ -20,8 +20,12 @@ public record Evidence(
     public record OnTopic(String orderId, int partition, long offset) {
     }
 
-    /** A call the linking service received. {@code idempotencyKey} is topic-partition-offset of the Kafka record. */
-    public record LinkCall(String orderId, String idempotencyKey, long receivedAtMillis) {
+    /**
+     * A call the linking service received. {@code idempotencyKey} is topic-partition-offset of the Kafka record;
+     * {@code sequence} is the call's position in the order the linking service received all calls (unique, so two calls that
+     * arrive within the same millisecond are still ordered; a timestamp would not be).
+     */
+    public record LinkCall(String orderId, String idempotencyKey, long sequence) {
     }
 
     /** A record found on {@code orders.DLT}, with the position it came from. */

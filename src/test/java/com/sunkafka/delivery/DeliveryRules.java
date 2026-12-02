@@ -85,10 +85,10 @@ public final class DeliveryRules {
     /** G3: per partition, the first link call of each record arrives in offset order. */
     private static void partitionOrder(Evidence e, List<Violation> out) {
         Map<String, LinkCall> firstByKey = new HashMap<>();
-        e.linkCalls().stream().sorted(Comparator.comparingLong(LinkCall::receivedAtMillis))
+        e.linkCalls().stream().sorted(Comparator.comparingLong(LinkCall::sequence))
                 .forEach(c -> firstByKey.putIfAbsent(c.idempotencyKey(), c));
         Map<Integer, Long> lastOffset = new HashMap<>();
-        firstByKey.values().stream().sorted(Comparator.comparingLong(LinkCall::receivedAtMillis)).forEach(c -> {
+        firstByKey.values().stream().sorted(Comparator.comparingLong(LinkCall::sequence)).forEach(c -> {
             long[] position = parse(c.idempotencyKey());
             if (position == null) {
                 return;
