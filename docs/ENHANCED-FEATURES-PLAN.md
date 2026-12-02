@@ -1,0 +1,101 @@
+# Enhanced features: delivery guarantees under failure, on real Kafka and PostgreSQL
+
+Everything in this plan is built on the branch `enhanced-features` and merged into `main` **once, when all of it is done**
+(see "Definition of done"). Tick a box only when its "done when" line is true and shown by a test or a log.
+
+## The question
+
+Does the order consumer keep these four guarantees when things fail, against a real Apache Kafka, Confluent Schema
+Registry and PostgreSQL?
+
+| # | Guarantee | What would show it broken |
+|---|---|---|
+| G1 | **No record lost** | an order was produced, and is neither linked (processed) nor on `orders.DLT` |
+| G2 | **No order linked twice with different keys** | the linking service saw the same order with two different `Idempotency-Key` values (a repeat with the same key is allowed: delivery is at least once) |
+| G3 | **Order preserved within a partition** | records of one partition were handled out of offset order |
+| G4 | **Dead-letter topic holds exactly the unprocessable ones** | a good order on `orders.DLT`, or a bad one missing from it |
+
+This is about going **deeper** on that one question, not adding features. Most real defects found so far were failure-path
+defects (the offset commit bug in #20, the shutdown failure in CI), which is why the plan is about failure.
+
+## Principles
+
+- Start from raw state, not from our own test output: the brokers' committed and end offsets, the PostgreSQL rows, the
+  registry's stored schemas, raw CI logs.
+- A check is only trusted if it can be shown to fail: mutation testing and deliberate breakage, not just a green run.
+- Report rates, not single runs: the failure rate over many runs.
+- If a tool is not available in an environment (for example Docker in the build sandbox), say so; do not quietly use a
+  weaker check.
+- Findings that need a behaviour change in the application are fixed on this branch too, each with a test, and written up.
+
+## Tasks
+
+Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks that must be finished first.
+
+### Milestone 1: foundations
+- [ ] **T1 Delivery checker** (Medium). New test class `DeliveryLedger` that records produced ids, consumed ids, linking calls
+  with their idempotency keys, dead-letter contents and order, then checks G1 to G4 against the committed offsets and the
+  PostgreSQL rows. *Done when:* it passes on the normal suite against real services, and fails (with a readable message)
+  for each guarantee when I break that guarantee on purpose.
+- [ ] **T2 Raw state report** (Low). A script that, after a run, saves committed offsets, end offsets per partition, the
+  `processed_message` rows and the registry subjects into a report. *Done when:* the report is produced for a real run
+  and attached to CI.
+- [ ] **T11 Independent second reader** (Low). Read the topics with Kafka's own command-line tools, as a reference that does
+  not use our code. *Done when:* the checker's view of `orders` and `orders.DLT` equals that reader's view.
+
+### Milestone 2: proving the logic and the tests
+- [ ] **T9 Property-based tests of the offset logic** (Medium). Add the jqwik library; random batches over several partitions
+  with random failure points, extending `ConsumerRunnerOffsetsTest`. *Done when:* thousands of generated cases pass, and
+  the old defect from #20 is rediscovered when I put it back.
+- [ ] **T10 Mutation testing** (Medium). Add the PIT plugin, limited to the consumer classes and the fast unit-level tests.
+  *Done when:* the surviving mutants are listed and each is either killed by a new test or explained.
+
+### Milestone 3: controlling the real services
+- [ ] **T3 Service control** (High). A small interface that stops and starts Kafka and PostgreSQL from a test, with two
+  backends: plain processes (the build sandbox, which has no Docker daemon) and `docker compose stop/start` (CI).
+  *Done when:* one test stops and restarts each service on both backends.
+
+### Milestone 4: failure scenarios on real services
+- [ ] **T7 Second consumer forces a rebalance** (Medium). Start a second application in the same consumer group during a
+  run. The consumer has no rebalance handling today, so this is likely to find something. *Needs:* T1.
+- [ ] **T4 Broker restart mid-batch** (Medium). Stop and start Kafka while orders flow. *Needs:* T1, T3.
+- [ ] **T5 PostgreSQL down for a few seconds** (Medium to investigate, High if behaviour must change). Today a database
+  error is retried twice, 200 ms apart, and then dead-lettered, so a short outage could dead-letter good orders (breaks
+  G4). *Needs:* T1, T3.
+- [ ] **T6 Dead-letter publish fails on a real broker** (High). Needs the dead-letter topic alone to fail (ACLs or a second
+  broker). *Needs:* T1, T3.
+- [ ] **T8 Crash between the linking call and saving the record** (High). Needs the consumer as a separate process that can
+  be killed at a controlled moment. *Needs:* T1, T3.
+
+### Milestone 5: evidence and reporting
+- [ ] **T12 Repeat the suite N times and report the failure rate** (Low for a script, Medium as a CI workflow). *Done when:*
+  a report of at least 50 runs exists.
+- [ ] **T13 Throughput and lag baseline** (Low to Medium). Kafka's `kafka-producer-perf-test.sh`, then record consumer lag.
+- [ ] **T14 Nightly chaos run in CI** (Medium). A separate workflow, kept apart from the fast per-push checks. *Needs:* T3 to T8.
+- [ ] **T15 Findings write-up** (Low to Medium). What was tested, what was found, what each result proves and does not
+  prove; decision records for any behaviour change. *Needs:* everything above.
+
+### Blocked
+- **T16 Match the client's real setup** (AWS MSK, Glue Schema Registry, TLS or SASL, three-broker replication). Needs their
+  configuration and access; it cannot be done from the build environment. It is recorded here so that "tested" is never read
+  as covering it.
+
+## Order
+
+M1, then M2, then M3, then M4 (T7 first, because it needs no service control), then M5. Within a milestone, small tasks
+first. After each milestone: run the full suite on the branch (embedded and real-services), push, and let CI run.
+
+## Definition of done (merge condition)
+
+Merge into `main` only when **all** of these hold, and only after the owner says so:
+1. Every task above is ticked, except T16 which stays recorded as blocked.
+2. CI is green on the branch head, including the `real-services` job, and any new CI job has run at least once there.
+3. The delivery checker, the property-based tests and the mutation report exist and are described in
+   `docs/` (T15), with limits stated.
+4. Any defect found is either fixed with a test on this branch, or listed in the write-up as open.
+5. No new test is skipped or disabled to get green.
+
+## Not covered by this plan
+
+Multi-broker clusters beyond what T6 needs, security (TLS or SASL), AWS services, and the Windows and macOS launcher
+scripts.
