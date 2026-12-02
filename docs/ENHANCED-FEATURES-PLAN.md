@@ -106,8 +106,19 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   backend in CI (2 tests, 182 s, not skipped), with the full suite at 121 tests and 0 failures. Still open, listed for the
   write-up: the same question for the linking service (an outage longer than the retries dead-letters good orders), and no
   alert while the consumer waits for the database.
-- [ ] **T6 Dead-letter publish fails on a real broker** (High). Needs the dead-letter topic alone to fail (ACLs or a second
+- [x] **T6 Dead-letter publish fails on a real broker** (High). Needs the dead-letter topic alone to fail (ACLs or a second
   broker). *Needs:* T1, T3.
+  *Evidence:* no ACLs or second broker were needed: `DeadLetterTopicFailureTest` gives `orders.DLT` a tiny `max.message.bytes`,
+  so the broker rejects every dead letter while `orders` works, and removing the setting is the repair. With a poison pill
+  and 15 good orders it checks, while the topic is broken: nothing reached the dead-letter topic, and no good order behind
+  the pill in the same partition was linked (G3); after the repair the pill is dead-lettered and all good orders are
+  processed (G1, G2, G4 hold). Passes on the embedded broker and on real Kafka in a clean full local run (125 tests, 0
+  failures); with a failed dead-letter publish treated as success (defect put in on purpose) it fails because the order
+  behind the pill is linked. **Result: no defect found in the behaviour tested.** Open, for the write-up (design questions
+  for the owner, not changed here): while the dead-letter topic is down, one unhandled record holds back the whole batch
+  (every partition, by reading `processBatch`; the test shows it only for the pill's own partition); and a record that can
+  never be dead-lettered (for example one so large that its dead-letter copy with headers exceeds the size limit) would hold
+  its partition for ever. CI proof for this test on the compose backend is checked on the next green CI run.
 - [ ] **T8 Crash between the linking call and saving the record** (High). Needs the consumer as a separate process that can
   be killed at a controlled moment. *Needs:* T1, T3.
 
