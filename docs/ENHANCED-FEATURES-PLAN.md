@@ -138,8 +138,25 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   the child process).
 
 ### Milestone 5: evidence and reporting
-- [ ] **T12 Repeat the suite N times and report the failure rate** (Low for a script, Medium as a CI workflow). *Done when:*
+- [x] **T12 Repeat the suite N times and report the failure rate** (Low for a script, Medium as a CI workflow). *Done when:*
   a report of at least 50 runs exists.
+  *Evidence:* `scripts/repeat-suite.sh` repeats a set of tests and reports the failure rate with an exact 95% upper bound
+  (checked by putting a defect back: it names the failing tests). Two reports of 50 runs each, same machine, same embedded
+  stack, 57 to 58 test cases per run (consumer unit and property tests, delivery guarantees, rebalance, dead-letter topic
+  failure, linking service, dead-letter and messaging tests), are in `docs/flake-report/`:
+  - **before the fixes** (`baseline-before-fixes.md`): 3 of 50 runs failed, 6.0% observed, upper bound 14.8%. Two failures
+    were `RebalanceTest` (my assertion that the newcomer had handled orders was checked after a fixed 3.75 s window; now it
+    keeps producing until the newcomer has handled 3 orders). One was `DeliveryGuaranteesTest` reporting an order as lost.
+  - **after the fixes** (`after-fixes.md`): 0 of 50 failed, upper bound 5.8%.
+  The repeat found, beyond that: a **checker defect** (G3 ordered link calls by millisecond timestamp, so calls in the same
+  millisecond gave false "out of order" failures: 38 of 500 repetitions of the mixed workload in one JVM; now ordered by
+  position in the stub's journal, with `LinkingStubTest`), and an **unexplained evidence flake**: about 4 in 2,250 executions
+  of the mixed workload reported an order as lost although its row was in the table and the application had processed it
+  once (read a moment later, the evidence was correct). Cause not found after a 1,200-repetition run with detailed
+  diagnostics that never caught it; mitigated by confirming a failing verdict with a second read and printing when the
+  reads disagree (a real loss still fails both: checked with a defect put in on purpose). Limits: sequential runs on one
+  machine, embedded Kafka and in-memory database only; 0 failures in 50 runs bounds the true rate below 5.8% (95%), it does
+  not show it is zero. The runs against real services are the ones in CI and the nightly workflow.
 - [ ] **T13 Throughput and lag baseline** (Low to Medium). Kafka's `kafka-producer-perf-test.sh`, then record consumer lag.
 - [x] **T14 Nightly chaos run in CI** (Medium). A separate workflow, kept apart from the fast per-push checks. *Needs:* T3 to T8.
   *Evidence:* `.github/workflows/nightly-chaos.yml` repeats the six failure scenarios (service outages, broker restart,
