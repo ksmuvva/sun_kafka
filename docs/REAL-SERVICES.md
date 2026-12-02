@@ -52,6 +52,23 @@ Direct evidence that the real systems were used, read from the services after a 
 The tests themselves always run as a normal Java process on the machine that runs `mvn`. Docker only ever holds the
 services they talk to.
 
+## Outage tests: stopping and starting the services
+
+`ServiceOutageTest` stops the real Kafka, then the real PostgreSQL, while the application is running. It checks that the
+application's health endpoint goes DOWN, that it goes UP again after the restart, and that a new order is then processed with
+all four delivery guarantees intact.
+
+Because this shuts services down, it is **off unless you opt in**: pointing the `TEST_*` addresses at a Kafka or database is
+not permission to stop it. Without the variable below the two tests are skipped (never failed).
+
+| Variable | Meaning |
+|---|---|
+| `TEST_SERVICE_CONTROL=compose` | the services are the ones from this repository's `docker-compose.yml`; the test runs `docker compose stop` and `docker compose start` for `kafka` and `postgres` (from the current directory, or `TEST_COMPOSE_DIR`) |
+| `TEST_SERVICE_CONTROL=commands` | the services are not in Docker; give four shell commands: `TEST_SERVICE_CMD_STOP_KAFKA`, `TEST_SERVICE_CMD_START_KAFKA`, `TEST_SERVICE_CMD_STOP_POSTGRES`, `TEST_SERVICE_CMD_START_POSTGRES` |
+
+The services are always started again, even if an assertion fails. CI sets `TEST_SERVICE_CONTROL=compose` in the
+`real-services` job. In the build sandbox, which has no Docker daemon, the `commands` mode was used with plain processes.
+
 ## Caveats when using it
 
 - Start Kafka and PostgreSQL empty, or pass `TEST_DB_RESET=true` (see the README). Do not point `TEST_DB_RESET=true` at a

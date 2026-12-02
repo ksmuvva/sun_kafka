@@ -121,6 +121,8 @@ jobs:
           TEST_SCHEMA_REGISTRY_URL: http://localhost:8081
           TEST_DB_URL: jdbc:postgresql://localhost:5432/sunkafka
           TEST_DB_RESET: 'true'
+          # these containers belong to this job, so the outage tests may stop and start them (docker compose stop|start)
+          TEST_SERVICE_CONTROL: compose
         # the two Testcontainers tests start their own containers and already run in the "test" job
         run: mvn -B verify -Dtest='!KafkaContainerTest,!PostgresMigrationTest'
       # Kafka's own tools read the topics and the committed offsets; the script fails if what they see differs from what the

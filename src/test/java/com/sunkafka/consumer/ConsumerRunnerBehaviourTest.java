@@ -268,6 +268,13 @@ class ConsumerRunnerBehaviourTest {
 
     // ----- the background thread
 
+    private static Set<Thread> readerThreads() {
+        Set<Thread> threads = new java.util.HashSet<>();
+        Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.getName().equals("order-consumer") && t.isAlive()).forEach(threads::add);
+        return threads;
+    }
+
     private MockConsumer<String, byte[]> subscribingConsumer() {
         var c = new MockConsumer<String, byte[]>(OffsetResetStrategy.EARLIEST);
         c.updatePartitions(TOPIC, List.of(new PartitionInfo(TOPIC, 0, null, null, null)));
@@ -297,6 +304,8 @@ class ConsumerRunnerBehaviourTest {
         var c = subscribingConsumer();
         consumer = c;
         runner = runnerCreatedOnANonDaemonThread();
+        // the application under test has its own thread of the same name, so find the one THIS runner starts
+        Set<Thread> alreadyRunning = readerThreads();
         runner.start();
 
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(c.subscription()).containsExactly(TOPIC));
@@ -306,8 +315,10 @@ class ConsumerRunnerBehaviourTest {
 
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(handler.calls).containsExactly("o-9@orders-0-0"));
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(committed()).isEqualTo(1L));
-        Thread reader = Thread.getAllStackTraces().keySet().stream()
-                .filter(t -> t.getName().equals("order-consumer") && t.isAlive()).findFirst().orElseThrow();
+        Set<Thread> started = readerThreads();
+        started.removeAll(alreadyRunning);
+        assertThat(started).as("this runner started exactly one reader thread").hasSize(1);
+        Thread reader = started.iterator().next();
         assertThat(reader.isDaemon()).as("must not keep the JVM alive").isTrue();
 
         runner.close();
