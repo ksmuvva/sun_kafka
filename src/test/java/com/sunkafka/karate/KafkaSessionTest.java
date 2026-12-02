@@ -92,4 +92,47 @@ class KafkaSessionTest {
                     .hasMessageContaining("reader stopped");
         }
     }
+
+    @Test
+    void aTopicWhosePartitionsAreNotVisibleYetIsWaitedForSoTheReaderIsNotBlindToIt() throws Exception {
+        var consumer = new MockConsumer<String, byte[]>(OffsetResetStrategy.EARLIEST);
+        var orders = new TopicPartition(KafkaSession.ORDERS, 0);
+        var deadLetters = new TopicPartition(KafkaSession.DEAD_LETTERS, 0);
+        consumer.updatePartitions(KafkaSession.ORDERS, List.of(new PartitionInfo(KafkaSession.ORDERS, 0, null, null, null)));
+        consumer.updateBeginningOffsets(Map.of(orders, 0L, deadLetters, 0L));
+        // the dead-letter topic becomes known to the broker only a moment after the reader first asks
+        var late = new Thread(() -> {
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            consumer.updatePartitions(KafkaSession.DEAD_LETTERS,
+                    List.of(new PartitionInfo(KafkaSession.DEAD_LETTERS, 0, null, null, null)));
+        });
+        late.start();
+
+        try (var session = new KafkaSession(producer(), consumer, KafkaSession.SCHEMA_REGISTRY, Duration.ofSeconds(10))) {
+            late.join();
+            assertThat(consumer.assignment()).as("the reader watches both topics").containsExactlyInAnyOrder(orders, deadLetters);
+            consumer.addRecord(new org.apache.kafka.clients.consumer.ConsumerRecord<>(
+                    KafkaSession.DEAD_LETTERS, 0, 0L, "pill-1", "not-avro".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            assertThat(session.deadLetters("pill-1", 1, Duration.ofSeconds(5))).as("a dead letter written after start is seen").hasSize(1);
+        }
+    }
+
+    @Test
+    void aTopicWhosePartitionsNeverBecomeVisibleIsReportedAndBothClientsAreClosed() {
+        var producer = producer();
+        var consumer = new MockConsumer<String, byte[]>(OffsetResetStrategy.EARLIEST);
+        consumer.updatePartitions(KafkaSession.ORDERS, List.of(new PartitionInfo(KafkaSession.ORDERS, 0, null, null, null)));
+
+        assertThatThrownBy(() -> new KafkaSession(producer, consumer, KafkaSession.SCHEMA_REGISTRY, Duration.ofMillis(300)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(KafkaSession.DEAD_LETTERS)
+                .hasMessageContaining("no partitions");
+
+        assertThat(producer.closed()).isTrue();
+        assertThat(consumer.closed()).isTrue();
+    }
 }

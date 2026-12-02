@@ -18,6 +18,7 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.PartitionInfo;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
@@ -39,6 +40,7 @@ final class KafkaSession implements AutoCloseable {
     static final String SCHEMA_REGISTRY = "mock://sun-kafka";
     static final String ORDERS = "orders";
     static final String DEAD_LETTERS = "orders.DLT";
+    private static final Duration TOPIC_WAIT = Duration.ofSeconds(30);
 
     private final Producer<String, byte[]> producer;
     private final Consumer<String, byte[]> consumer;
@@ -80,6 +82,11 @@ final class KafkaSession implements AutoCloseable {
     }
 
     KafkaSession(Producer<String, byte[]> producer, Consumer<String, byte[]> consumer, String schemaRegistryUrl) {
+        this(producer, consumer, schemaRegistryUrl, TOPIC_WAIT);
+    }
+
+    /** {@code topicWait}: how long to wait for the partitions of each topic to become visible before giving up. */
+    KafkaSession(Producer<String, byte[]> producer, Consumer<String, byte[]> consumer, String schemaRegistryUrl, Duration topicWait) {
         this.producer = producer;
         this.consumer = consumer;
         try {
@@ -88,7 +95,7 @@ final class KafkaSession implements AutoCloseable {
             // read every partition directly (no consumer group, no rebalance delay), from the first record
             var partitions = new ArrayList<TopicPartition>();
             for (String topic : List.of(ORDERS, DEAD_LETTERS)) {
-                consumer.partitionsFor(topic).forEach(p -> partitions.add(new TopicPartition(topic, p.partition())));
+                partitions.addAll(partitionsOf(consumer, topic, topicWait));
             }
             consumer.assign(partitions);
             consumer.seekToBeginning(partitions);
@@ -100,6 +107,29 @@ final class KafkaSession implements AutoCloseable {
         this.reader = new Thread(this::readLoop, "karate-kafka-reader");
         this.reader.setDaemon(true);
         this.reader.start();
+    }
+
+    /**
+     * The partitions of {@code topic}, waiting until the broker reports at least one. A topic that was created a moment ago
+     * can still be unknown to the broker that answers the metadata request, and the answer is then an empty list, not an
+     * error. Taking that empty answer would leave the reader blind to the whole topic for the rest of the run (every later
+     * "was it dead-lettered?" check would see nothing), so an empty answer is retried and, if it never changes, reported.
+     */
+    private static List<TopicPartition> partitionsOf(Consumer<String, byte[]> consumer, String topic, Duration wait) {
+        long deadline = System.nanoTime() + wait.toNanos();
+        while (true) {
+            List<PartitionInfo> infos = consumer.partitionsFor(topic);
+            if (infos != null && !infos.isEmpty()) {
+                var partitions = new ArrayList<TopicPartition>();
+                infos.forEach(p -> partitions.add(new TopicPartition(topic, p.partition())));
+                return partitions;
+            }
+            if (System.nanoTime() >= deadline) {
+                throw new IllegalStateException("The broker reported no partitions for topic " + topic + " within " + wait
+                        + ", so the reader cannot watch it");
+            }
+            pause(100);
+        }
     }
 
     private void readLoop() {
