@@ -79,8 +79,14 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   to be healthy again in the sandbox.
 
 ### Milestone 4: failure scenarios on real services
-- [ ] **T7 Second consumer forces a rebalance** (Medium). Start a second application in the same consumer group during a
+- [x] **T7 Second consumer forces a rebalance** (Medium). Start a second application in the same consumer group during a
   run. The consumer has no rebalance handling today, so this is likely to find something. *Needs:* T1.
+  *Evidence:* `RebalanceTest` produces 60 orders over 3 partitions while a second application instance in the same group joins
+  (after 15) and leaves (after 40), so partitions change hands twice; all four guarantees hold. Passes 3 of 3 runs on the
+  embedded stack and 3 of 3 on real Kafka, Schema Registry and PostgreSQL, and asserts the newcomer really handled orders.
+  With a defect put in on purpose (committing one offset too far) it fails with readable G1 and G3 messages. **Result: no
+  defect found.** Limits: graceful join and leave only, a fast handler (no handler that outlives `max.poll.interval.ms`),
+  3 partitions, one extra instance; a crashed instance is T8.
 - [ ] **T4 Broker restart mid-batch** (Medium). Stop and start Kafka while orders flow. *Needs:* T1, T3.
 - [ ] **T5 PostgreSQL down for a few seconds** (Medium to investigate, High if behaviour must change). Today a database
   error is retried twice, 200 ms apart, and then dead-lettered, so a short outage could dead-letter good orders (breaks
