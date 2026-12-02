@@ -93,11 +93,19 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   hold for all 35 orders. 3 of 3 runs pass on real Kafka and PostgreSQL (plain processes); skipped without
   `TEST_SERVICE_CONTROL`; fails with a readable G1 message when the offset-commit defect is put in. **Result: no defect
   found.** Observed: no redelivery happened, because `commitSync` waits for the broker (up to `default.api.timeout.ms`,
-  60 s) instead of failing, so an outage shorter than that is absorbed. An outage longer than that is not covered. Not yet
-  shown on the compose backend: that is checked in CI.
-- [ ] **T5 PostgreSQL down for a few seconds** (Medium to investigate, High if behaviour must change). Today a database
+  60 s) instead of failing, so an outage shorter than that is absorbed. An outage longer than that is not covered. Also
+  passes on the compose backend in the CI `real-services` job (14.6 s, not skipped).
+- [x] **T5 PostgreSQL down for a few seconds** (Medium to investigate, High if behaviour must change). Today a database
   error is retried twice, 200 ms apart, and then dead-lettered, so a short outage could dead-letter good orders (breaks
   G4). *Needs:* T1, T3.
+  *Evidence:* **a defect was found and fixed.** `DatabaseOutageDeliveryTest` stops PostgreSQL in the middle of a backlog of 24
+  good orders. A 10 s outage was absorbed (the connection pool waits up to 30 s). A 150 s outage dead-lettered a good order:
+  G4 broken, with the message "is a good order but was dead-lettered". Fix: `ConsumerRunner` treats `PersistenceException` as
+  "not handled" (rewind, no commit, read again after the pause), never dead-letters it; two unit tests (red before the fix,
+  green after) and decision D15. After the fix both outages pass on real PostgreSQL (plain processes) and on the compose
+  backend in CI (2 tests, 182 s, not skipped), with the full suite at 121 tests and 0 failures. Still open, listed for the
+  write-up: the same question for the linking service (an outage longer than the retries dead-letters good orders), and no
+  alert while the consumer waits for the database.
 - [ ] **T6 Dead-letter publish fails on a real broker** (High). Needs the dead-letter topic alone to fail (ACLs or a second
   broker). *Needs:* T1, T3.
 - [ ] **T8 Crash between the linking call and saving the record** (High). Needs the consumer as a separate process that can
