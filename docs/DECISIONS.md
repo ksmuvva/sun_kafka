@@ -99,3 +99,18 @@ show the framework working against a real Kafka, Schema Registry and PostgreSQL.
 `TEST_KAFKA_BOOTSTRAP`, `TEST_SCHEMA_REGISTRY_URL` and `TEST_DB_URL` (all or none) and, when they are set, points the
 application, the Karate helper and the schema tests at the real services. **Trade-off:** the processed-record table
 survives between runs, so a real database must start empty (`TEST_DB_RESET=true` does that) when Kafka is new.
+
+## D15. A database failure is never a reason to dead-letter an order
+**Why:** `DatabaseOutageDeliveryTest` stops the real PostgreSQL while 24 good orders are being processed. A 10 second
+outage was absorbed (the connection pool waits up to 30 s for a connection). A 150 second outage was not: the order that
+was in flight ran out of its three attempts and was published to `orders.DLT`, which breaks guarantee G4 (the dead-letter
+topic holds exactly the unprocessable orders), and a good order was then in the place where support staff look for bad
+ones. **Change:** `ConsumerRunner.handle` treats `PersistenceException` like an unreachable dead-letter topic: the order is
+reported as not handled, so the batch stops, the partition is rewound to it, nothing for it is committed, and after the
+failure pause (1 s) it is read again, for as long as the database is down. The linking call is repeated on each read, which
+is safe because it carries the same `Idempotency-Key`. **After:** the same 150 s outage gives no dead letters and all four
+guarantees hold. **Trade-offs:** (1) while the database is down the consumer retries every second and the lag grows, which is
+intended; there is no alert for it yet. (2) A record that fails with a database error for a reason that never goes away (for
+example a permanently broken row) would now block its partition instead of being dead-lettered; today the only
+`PersistenceException` causes are connection and query failures, not bad data. (3) The same question for the linking service
+(an outage longer than the retries dead-letters good orders) is **not** changed here; it is listed as open in the findings.

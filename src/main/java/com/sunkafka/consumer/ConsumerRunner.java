@@ -3,6 +3,7 @@ package com.sunkafka.consumer;
 import com.sunkafka.config.AppConfig;
 import com.sunkafka.linking.LinkingPermanentException;
 import com.sunkafka.model.OrderEvent;
+import com.sunkafka.persistence.PersistenceException;
 import io.confluent.kafka.serializers.KafkaAvroDeserializer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -36,7 +37,10 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>bytes that are not valid Avro ("poison pill"): no retry, straight to the dead-letter topic</li>
  *   <li>{@link InvalidOrderException}, {@link LinkingPermanentException}: no retry, dead-letter topic</li>
- *   <li>anything else (linking 5xx, timeouts, database errors): retried {@code maxRetries} more times, waiting
+ *   <li>{@link PersistenceException} (the database is unreachable or failing): not the order's fault, so no retry here
+ *       and never the dead-letter topic; the record is left uncommitted and read again after a pause, for as long as the
+ *       database is down</li>
+ *   <li>anything else (linking 5xx, timeouts): retried {@code maxRetries} more times, waiting
  *       {@code retryBackoff} between tries, then dead-letter topic</li>
  * </ul>
  * A dead-lettered record goes to the same partition number on the dead-letter topic, with the reason in its headers.
@@ -153,7 +157,7 @@ public final class ConsumerRunner implements AutoCloseable {
         }
     }
 
-    /** @return false only if the record could not be handled AND could not be dead-lettered */
+    /** @return false if the record was neither handled nor dead-lettered: the dead-letter topic is unreachable, or the database failed */
     private boolean handle(ConsumerRecord<String, byte[]> record) {
         OrderEvent event;
         try {
@@ -170,6 +174,11 @@ public final class ConsumerRunner implements AutoCloseable {
             try {
                 handler.onMessage(event, record.topic(), record.partition(), record.offset());
                 return true;
+            } catch (PersistenceException failure) {
+                // The database is unreachable or failing: that is not the order's fault, so it must not end up on the
+                // dead-letter topic. Report it as not handled; processBatch rewinds, waits and the order is read again.
+                log.warn("Database problem while handling order {}, will read it again: {}", event.getOrderId(), failure.getMessage());
+                return false;
             } catch (RuntimeException failure) {
                 boolean retryable = !(failure instanceof InvalidOrderException || failure instanceof LinkingPermanentException);
                 if (!retryable || attempt > config.maxRetries()) {

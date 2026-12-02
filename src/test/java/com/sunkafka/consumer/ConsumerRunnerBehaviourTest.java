@@ -244,6 +244,33 @@ class ConsumerRunnerBehaviourTest {
     }
 
     @Test
+    void aDatabaseFailureIsNotTheOrdersFaultSoItIsNeitherDeadLetteredNorCommittedAndIsReadAgain() {
+        handler.onCall = n -> { throw new com.sunkafka.persistence.PersistenceException("database down", new java.sql.SQLException("no connection")); };
+
+        deliver(6, "k", avro("o-13"));
+
+        assertThat(dlt.history()).as("a good order must not be dead-lettered because the database is down").isEmpty();
+        assertThat(committed()).as("not handled, so not committed").isNull();
+        assertThat(consumer.position(P0)).as("it will be read again").isEqualTo(6L);
+    }
+
+    @Test
+    void anOrderWhoseDatabaseWorkFailsOnceIsHandledOnTheNextDelivery() {
+        handler.onCall = n -> {
+            if (n == 1) {
+                throw new com.sunkafka.persistence.PersistenceException("database down", new java.sql.SQLException("no connection"));
+            }
+        };
+
+        deliver(6, "k", avro("o-14"));
+        deliver(6, "k", avro("o-14")); // Kafka redelivers from the rewound position
+
+        assertThat(handler.calls).hasSize(2);
+        assertThat(dlt.history()).isEmpty();
+        assertThat(committed()).isEqualTo(7L);
+    }
+
+    @Test
     void aRetryableOrderWhoseDeadLetterPublishFailsAfterTheRetriesIsNotCommitted() {
         handler.onCall = n -> { throw new IllegalStateException("linking down"); };
         dlt.failAfter(0);
