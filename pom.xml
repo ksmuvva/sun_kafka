@@ -27,7 +27,7 @@
     <assertj.version>3.25.3</assertj.version>
     <awaitility.version>4.2.2</awaitility.version>
     <h2.version>2.2.224</h2.version>
-    <wiremock.version>3.9.2</wiremock.version>
+    <wiremock.version>3.13.2</wiremock.version>
     <!-- 1.19.x (what older frameworks pin) speaks a Docker API that current Docker daemons reject -->
     <testcontainers.version>1.21.4</testcontainers.version>
     <cucumber.version>7.18.1</cucumber.version>
