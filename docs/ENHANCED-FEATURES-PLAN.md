@@ -157,7 +157,13 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   reads disagree (a real loss still fails both: checked with a defect put in on purpose). Limits: sequential runs on one
   machine, embedded Kafka and in-memory database only; 0 failures in 50 runs bounds the true rate below 5.8% (95%), it does
   not show it is zero. The runs against real services are the ones in CI and the nightly workflow.
-- [ ] **T13 Throughput and lag baseline** (Low to Medium). Kafka's `kafka-producer-perf-test.sh`, then record consumer lag.
+- [x] **T13 Throughput and lag baseline** (Low to Medium). Kafka's `kafka-producer-perf-test.sh`, then record consumer lag.
+  *Evidence:* `ThroughputBaselineTest` (opt-in via `PERF_CMD`) runs Kafka's own `ProducerPerformance` as a separate process to
+  send 20,000 valid Avro orders, samples the consumer lag every 250 ms, and checks nothing was lost under load. 3 runs on real
+  Kafka, Schema Registry and PostgreSQL: end-to-end drain rate 461, 510 and 404 records/s (median about 460), producer about
+  26,000 to 38,000 records/s, peak lag 20,000 (the whole burst), nothing lost. With the offset-commit defect put in on purpose
+  the test fails. Results, method and limits (one machine, a stand-in linking service answering in about 1 ms, 3 partitions,
+  one consumer, a burst and not steady load) are in `docs/PERFORMANCE.md`. Not in CI: it needs Kafka's tool.
 - [x] **T14 Nightly chaos run in CI** (Medium). A separate workflow, kept apart from the fast per-push checks. *Needs:* T3 to T8.
   *Evidence:* `.github/workflows/nightly-chaos.yml` repeats the six failure scenarios (service outages, broker restart,
   database outage, rebalance, dead-letter topic failure, process crash; 8 test cases) on the compose backend, using
