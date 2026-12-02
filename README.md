@@ -449,4 +449,5 @@ empty `features` folder is in [karate-kafka-gradle/](karate-kafka-gradle/); the 
 | [docs/PROJECT-OVERVIEW.md](docs/PROJECT-OVERVIEW.md) | The application being tested and every other test layer (JUnit, Cucumber, Docker) |
 | [docs/REAL-SERVICES.md](docs/REAL-SERVICES.md) | Running the tests against real Kafka, Schema Registry and PostgreSQL, with results |
 | [docs/GRADLE-MIGRATION.md](docs/GRADLE-MIGRATION.md) | Moving from Maven to Gradle, with a starter project |
+| [docs/DELIVERY-GUARANTEES-FINDINGS.md](docs/DELIVERY-GUARANTEES-FINDINGS.md) | Do the four delivery guarantees hold when services fail? What was tested, found, proved and left open; with [PERFORMANCE.md](docs/PERFORMANCE.md) and the [plan](docs/ENHANCED-FEATURES-PLAN.md) |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/DECISIONS.md](docs/DECISIONS.md) | Requirement status and design decisions |

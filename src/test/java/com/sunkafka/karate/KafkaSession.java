@@ -127,6 +127,35 @@ final class KafkaSession implements AutoCloseable {
         }
     }
 
+    /** Every record the reader has seen on {@code topic}, from the first one, with its position and headers as text. */
+    List<KafkaSupport.RawRecord> rawRecords(String topic) {
+        failIfReaderStopped();
+        var result = new ArrayList<KafkaSupport.RawRecord>();
+        for (ConsumerRecord<String, byte[]> record : logFor(topic)) {
+            var headers = new HashMap<String, String>();
+            record.headers().forEach(h -> headers.put(h.key(), new String(h.value(), StandardCharsets.UTF_8)));
+            result.add(new KafkaSupport.RawRecord(record.topic(), record.partition(), record.offset(), record.key(), headers));
+        }
+        return result;
+    }
+
+    /** Waits until the logs have stopped growing for half a second (at most {@code max}), so a snapshot is complete. */
+    void settle(Duration max) {
+        long deadline = System.nanoTime() + max.toNanos();
+        int size = -1;
+        long stableSince = System.nanoTime();
+        while (System.nanoTime() < deadline) {
+            int now = ordersLog.size() + deadLetterLog.size();
+            if (now != size) {
+                size = now;
+                stableSince = System.nanoTime();
+            } else if (System.nanoTime() - stableSince > Duration.ofMillis(500).toNanos()) {
+                return;
+            }
+            pause(50);
+        }
+    }
+
     void publish(String orderId, String customer, double amount, String currency) throws Exception {
         var builder = OrderEvent.newBuilder().setOrderId(orderId).setCustomer(customer).setAmount(amount);
         if (currency != null) {

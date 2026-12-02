@@ -1,0 +1,86 @@
+name: Nightly chaos run
+
+# The failure scenarios from docs/ENHANCED-FEATURES-PLAN.md (broker restart, database outage, rebalance, dead-letter topic
+# failure, process crash) against real Kafka, Schema Registry and PostgreSQL, repeated several times. They take minutes each
+# because they really stop and start the services, so they are kept out of the per-push workflow (ci.yml).
+#
+# Triggers: every night, by hand ("Run workflow", choose how many repeats), and on a pull request that changes this file, so a
+# change to the workflow is proven by running it once before it is merged.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: 'How many times to repeat the scenarios'
+        default: '3'
+  pull_request:
+    paths:
+      - '.github/workflows/nightly-chaos.yml'
+      - 'scripts/repeat-suite.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  chaos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Start Kafka, Schema Registry and PostgreSQL
+        run: docker compose up -d
+      - name: Wait until all three are ready
+        run: |
+          ready=false
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8081/subjects > /dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then echo "::error::Schema Registry did not become ready"; docker compose logs; exit 1; fi
+          for i in $(seq 1 30); do
+            if docker exec sun-postgres pg_isready -U sunkafka -d sunkafka; then break; fi
+            sleep 2
+          done
+          docker exec sun-postgres pg_isready -U sunkafka -d sunkafka
+          timeout 60 bash -c 'until (echo > /dev/tcp/localhost/9092) 2>/dev/null; do sleep 2; done'
+      # scripts/repeat-suite.sh runs the tests offline, so the test tooling has to be in the Maven cache first
+      - name: Download the test tooling once
+        run: mvn -B -q test-compile surefire:test -Dtest=DeliveryRulesTest -Djacoco.skip=true
+      - name: Repeat the failure scenarios
+        env:
+          TEST_KAFKA_BOOTSTRAP: localhost:9092
+          TEST_SCHEMA_REGISTRY_URL: http://localhost:8081
+          TEST_DB_URL: jdbc:postgresql://localhost:5432/sunkafka
+          TEST_DB_RESET: 'true'
+          TEST_SERVICE_CONTROL: compose
+          RUNS: ${{ github.event.inputs.runs || (github.event_name == 'pull_request' && '1') || '3' }}
+        run: |
+          scripts/repeat-suite.sh "$RUNS" \
+            'ServiceOutageTest,BrokerRestartTest,DatabaseOutageDeliveryTest,RebalanceTest,DeadLetterTopicFailureTest,CrashRecoveryTest' \
+            target/flake-report
+      - name: Show the report
+        if: always()
+        run: cat target/flake-report/report.md || true
+      - name: Show service logs if something failed
+        if: failure()
+        run: docker compose logs --tail=80
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-chaos-reports
+          path: |
+            target/flake-report/
+            target/surefire-reports/
+            target/child-consumer.log
+          if-no-files-found: ignore
+      - name: Stop the services
+        if: always()
+        run: docker compose down -v

@@ -65,6 +65,21 @@ public final class LinkingStub {
                 .willReturn(aResponse().withStatus(201)));
     }
 
+    /**
+     * Every call the service received, oldest first. The position in this list is the true arrival order; the logged date has
+     * only millisecond resolution, so two calls in the same millisecond cannot be ordered by it.
+     */
+    public static List<LoggedRequest> allCallsInArrivalOrder() {
+        var calls = new java.util.ArrayList<LoggedRequest>();
+        for (var event : SERVER.getAllServeEvents()) {      // newest first
+            if ("/links".equals(event.getRequest().getUrl())) {
+                calls.add(event.getRequest());
+            }
+        }
+        java.util.Collections.reverse(calls);
+        return calls;
+    }
+
     /** Calls the service received for this order. */
     public static List<LoggedRequest> requestsFor(String orderId) {
         return SERVER.findAll(postRequestedFor(urlEqualTo("/links")).withRequestBody(forOrder(orderId)));

@@ -27,6 +27,10 @@ public final class KafkaSupport {
     public record DeadLetter(String key, String value, java.util.Map<String, String> headers) {
     }
 
+    /** A record as read from Kafka: where it sits, its key and its headers (as text). */
+    public record RawRecord(String topic, int partition, long offset, String key, java.util.Map<String, String> headers) {
+    }
+
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Object LOCK = new Object();
 
@@ -109,6 +113,36 @@ public final class KafkaSupport {
             result.add(map);
         }
         return result;
+    }
+
+    /** Every record on {@code orders} or {@code orders.DLT} that the shared reader has seen so far, from the first one. */
+    public static List<RawRecord> rawRecords(String topic) {
+        return session().rawRecords(topic);
+    }
+
+    /**
+     * Writes one line per record the shared reader has seen on {@code orders} and {@code orders.DLT}:
+     * {@code topic partition offset key}, sorted. The raw-state script writes the same format from Kafka's own command-line
+     * consumer, so the two files can be compared with {@code diff}. Waits briefly for the reader to catch up first.
+     */
+    public static void writeView(java.nio.file.Path file) throws java.io.IOException {
+        KafkaSession current;
+        synchronized (LOCK) {
+            current = session;
+        }
+        if (current == null) {
+            return;
+        }
+        current.settle(java.time.Duration.ofSeconds(5));
+        var lines = new ArrayList<String>();
+        for (String topic : List.of("orders", "orders.DLT")) {
+            for (var r : current.rawRecords(topic)) {
+                lines.add(String.format("%s %d %d %s", r.topic(), r.partition(), r.offset(), r.key() == null ? "null" : r.key()));
+            }
+        }
+        java.util.Collections.sort(lines);
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.write(file, lines);
     }
 
     /** Dead-letter records that mention {@code text}, with their value and headers, for JUnit and Cucumber tests. */
