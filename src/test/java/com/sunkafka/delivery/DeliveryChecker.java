@@ -91,6 +91,12 @@ public final class DeliveryChecker {
                         .append(again.processed().stream().filter(r -> r.orderId().equals(x.orderId())).count())
                         .append(", total processed rows seen = ").append(again.processed().size())
                         .append(", total in the table = ").append(countRows(connection)).append('\n');
+                out.append("    failing evidence vs fresh read: processed ").append(e.processed().size()).append(" vs ")
+                        .append(again.processed().size()).append(", on topic ").append(e.produced().size()).append(" vs ")
+                        .append(again.produced().size()).append(", dead letters ").append(e.deadLetters().size()).append(" vs ")
+                        .append(again.deadLetters().size()).append(", link calls ").append(e.linkCalls().size()).append(" vs ")
+                        .append(again.linkCalls().size()).append(", processed only in the fresh read: ")
+                        .append(again.processed().stream().filter(r -> !e.processed().contains(r)).toList()).append('\n');
                 long calls = e.linkCalls().stream().filter(c -> c.orderId().equals(x.orderId())).count();
                 out.append("    linking calls received: ").append(calls).append('\n');
             }
