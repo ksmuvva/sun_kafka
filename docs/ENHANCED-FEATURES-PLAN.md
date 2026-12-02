@@ -87,7 +87,14 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   With a defect put in on purpose (committing one offset too far) it fails with readable G1 and G3 messages. **Result: no
   defect found.** Limits: graceful join and leave only, a fast handler (no handler that outlives `max.poll.interval.ms`),
   3 partitions, one extra instance; a crashed instance is T8.
-- [ ] **T4 Broker restart mid-batch** (Medium). Stop and start Kafka while orders flow. *Needs:* T1, T3.
+- [x] **T4 Broker restart mid-batch** (Medium). Stop and start Kafka while orders flow. *Needs:* T1, T3.
+  *Evidence:* `BrokerRestartTest` queues 30 orders (each takes 300 ms to link), stops Kafka once at least 6 are linked and
+  the backlog is not finished, keeps it down 8 s, starts it, waits for health UP, then produces 5 more. All four guarantees
+  hold for all 35 orders. 3 of 3 runs pass on real Kafka and PostgreSQL (plain processes); skipped without
+  `TEST_SERVICE_CONTROL`; fails with a readable G1 message when the offset-commit defect is put in. **Result: no defect
+  found.** Observed: no redelivery happened, because `commitSync` waits for the broker (up to `default.api.timeout.ms`,
+  60 s) instead of failing, so an outage shorter than that is absorbed. An outage longer than that is not covered. Not yet
+  shown on the compose backend: that is checked in CI.
 - [ ] **T5 PostgreSQL down for a few seconds** (Medium to investigate, High if behaviour must change). Today a database
   error is retried twice, 200 ms apart, and then dead-lettered, so a short outage could dead-letter good orders (breaks
   G4). *Needs:* T1, T3.
