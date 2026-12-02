@@ -84,6 +84,12 @@ public final class TestEnvironment {
         if (instance != null) {
             TestEnvironment environment = instance;
             instance = null;
+            try {
+                // what this test run saw on the topics, for comparison with Kafka's own tools (scripts/real-state.sh)
+                KafkaSupport.writeView(java.nio.file.Path.of("target", "raw-view", "ledger-view.txt"));
+            } catch (java.io.IOException | RuntimeException e) {
+                System.err.println("Could not write the ledger view: " + e);
+            }
             environment.close();
         }
     }

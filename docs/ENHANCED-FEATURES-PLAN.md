@@ -33,15 +33,21 @@ defects (the offset commit bug in #20, the shutdown failure in CI), which is why
 Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks that must be finished first.
 
 ### Milestone 1: foundations
-- [ ] **T1 Delivery checker** (Medium). New test class `DeliveryLedger` that records produced ids, consumed ids, linking calls
+- [x] **T1 Delivery checker** (Medium). New test class `DeliveryLedger` that records produced ids, consumed ids, linking calls
   with their idempotency keys, dead-letter contents and order, then checks G1 to G4 against the committed offsets and the
   PostgreSQL rows. *Done when:* it passes on the normal suite against real services, and fails (with a readable message)
   for each guarantee when I break that guarantee on purpose.
-- [ ] **T2 Raw state report** (Low). A script that, after a run, saves committed offsets, end offsets per partition, the
+  *Evidence:* `DeliveryRulesTest` (15 tests, each breaks one guarantee and checks only that one is reported);
+  `DeliveryGuaranteesTest` passes on embedded and on real services; two defects put into the application on purpose
+  (records silently dropped; dead-letter publishing doing nothing) were both caught with readable messages.
+- [x] **T2 Raw state report** (Low). A script that, after a run, saves committed offsets, end offsets per partition, the
   `processed_message` rows and the registry subjects into a report. *Done when:* the report is produced for a real run
-  and attached to CI.
-- [ ] **T11 Independent second reader** (Low). Read the topics with Kafka's own command-line tools, as a reference that does
+  and attached to CI. *Evidence:* `scripts/real-state.sh` (docker mode for the compose containers, local mode for plain
+  processes) writes `target/raw-view/`; CI runs it in the `real-services` job and uploads the folder.
+- [x] **T11 Independent second reader** (Low). Read the topics with Kafka's own command-line tools, as a reference that does
   not use our code. *Done when:* the checker's view of `orders` and `orders.DLT` equals that reader's view.
+  *Evidence:* on real Kafka, `kafka-console-consumer` and the test run saw the same 92 records (80 on `orders`, 12 on
+  `orders.DLT`); removing one record from the test-side view makes the script report DIFFERENT and exit 1.
 
 ### Milestone 2: proving the logic and the tests
 - [ ] **T9 Property-based tests of the offset logic** (Medium). Add the jqwik library; random batches over several partitions
