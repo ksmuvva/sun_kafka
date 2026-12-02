@@ -57,7 +57,27 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: ./gradlew test --no-daemon
+          # Keep Gradle and its downloaded dependencies between runs, so most runs do not ask Maven Central for anything
+          # (it sometimes answers "429 Too Many Requests"). The cache key comes from the build files below.
+          cache: gradle
+          cache-dependency-path: |
+            karate-kafka-gradle/*.gradle*
+            karate-kafka-gradle/gradle/wrapper/gradle-wrapper.properties
+      # The first run after a build file changes has no cache and still downloads everything, so a failed download is
+      # retried (up to three attempts, with a pause). A real test failure fails all three attempts, so nothing is hidden.
+      - name: Run the Gradle tests
+        run: |
+          for attempt in 1 2 3; do
+            echo "::group::Gradle attempt $attempt of 3"
+            if ./gradlew test --no-daemon; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::endgroup::"
+            echo "::warning::Gradle attempt $attempt of 3 failed"
+            sleep $((attempt * 20))
+          done
+          exit 1
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
