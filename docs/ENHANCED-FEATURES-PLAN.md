@@ -69,9 +69,14 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
     the mutants change nothing a test can see. Not covered by any assertion on a real consumer.
 
 ### Milestone 3: controlling the real services
-- [ ] **T3 Service control** (High). A small interface that stops and starts Kafka and PostgreSQL from a test, with two
+- [x] **T3 Service control** (High). A small interface that stops and starts Kafka and PostgreSQL from a test, with two
   backends: plain processes (the build sandbox, which has no Docker daemon) and `docker compose stop/start` (CI).
   *Done when:* one test stops and restarts each service on both backends.
+  *Evidence:* opt-in `TEST_SERVICE_CONTROL=compose|commands`; `ServiceOutageTest` stops and restarts Kafka, then PostgreSQL,
+  checks health DOWN then UP and the delivery guarantees afterwards. Commands backend (plain processes, sandbox): passes
+  (Kafka outage 9.5 s, PostgreSQL 37.8 s); a no-op stop command makes it fail; without the variable it is skipped. Compose
+  backend: passes in the CI `real-services` job (2 tests, 0 skipped, 45 s). Observation for T5: PostgreSQL took about 37 s
+  to be healthy again in the sandbox.
 
 ### Milestone 4: failure scenarios on real services
 - [ ] **T7 Second consumer forces a rebalance** (Medium). Start a second application in the same consumer group during a
