@@ -171,8 +171,12 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   pull request that changes the workflow or the script. Its first run, on this pull request, passed: 1 run, 8 test cases,
   321 s, report produced. Limit: the nightly *schedule* only fires once the workflow is on the default branch, so the
   scheduled trigger itself is not shown until after the merge; the manual and pull-request triggers are.
-- [ ] **T15 Findings write-up** (Low to Medium). What was tested, what was found, what each result proves and does not
+- [x] **T15 Findings write-up** (Low to Medium). What was tested, what was found, what each result proves and does not
   prove; decision records for any behaviour change. *Needs:* everything above.
+  *Evidence:* `docs/DELIVERY-GUARANTEES-FINDINGS.md`: the question and the four guarantees, how each was checked, results by
+  scenario, the one application defect (D15), the defects found in the tests and the checker (including the evidence flake
+  that is still unexplained), what the results prove and what they do not, four questions for the owner, how to reproduce,
+  and the CI evidence. Linked from the README.
 
 ### Blocked
 - **T16 Match the client's real setup** (AWS MSK, Glue Schema Registry, TLS or SASL, three-broker replication). Needs their
