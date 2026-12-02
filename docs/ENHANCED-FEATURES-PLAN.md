@@ -118,7 +118,9 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   for the owner, not changed here): while the dead-letter topic is down, one unhandled record holds back the whole batch
   (every partition, by reading `processBatch`; the test shows it only for the pill's own partition); and a record that can
   never be dead-lettered (for example one so large that its dead-letter copy with headers exceeds the size limit) would hold
-  its partition for ever. CI proof for this test on the compose backend is checked on the next green CI run.
+  its partition for ever. Also passes in the CI `real-services` job on the compose backend (10.1 s, not skipped; whole
+  job 122 tests, 0 failures, 0 skipped). One earlier CI run failed only on `KafkaContainerTest` (a Testcontainers image
+  failed to start on the runner); the next run of the same code was green.
 - [ ] **T8 Crash between the linking call and saving the record** (High). Needs the consumer as a separate process that can
   be killed at a controlled moment. *Needs:* T1, T3.
 
