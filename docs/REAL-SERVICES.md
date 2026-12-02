@@ -1,0 +1,49 @@
+# Running the tests against real services
+
+The default tests use an embedded Kafka broker, an in-memory Schema Registry and H2, so nothing has to be installed. This
+page is about running the **same** tests (JUnit, Cucumber and Karate) against a real Apache Kafka, Confluent Schema
+Registry and PostgreSQL. How to do it is in the [README](../README.md#run-the-same-tests-against-real-kafka-schema-registry-and-postgresql).
+
+## What was run, and what it showed
+
+Run on 1–2 December 2026 in a Linux sandbox that has **no running Docker daemon**, so the services were started as plain
+processes instead of containers:
+
+| Service | Version | Where |
+|---|---|---|
+| Apache Kafka (KRaft, one broker) | 3.7.1 | `localhost:9092` |
+| Confluent Schema Registry | 7.6.1 | `localhost:8081` |
+| PostgreSQL | 16.15 | `localhost:5432` |
+
+The full `mvn verify` was run against them four times, twice on freshly started services: **70 tests, 0 failures, 3
+skipped**; Karate 9 of 9 scenarios, Cucumber 14 of 14, coverage gate met. The 3 skipped tests are the Testcontainers tests
+(`KafkaContainerTest`, `PostgresMigrationTest`), which need Docker and ran on CI instead.
+
+Direct evidence that the real systems were used, read from the services after a run:
+
+- PostgreSQL: 123 rows in `processed_message` (keys like `orders-0-9387855` = topic-partition-offset), Flyway migration
+  version 1 in `flyway_schema_history`.
+- Schema Registry: subject `orders-value`, version 1.
+- Kafka: topic `orders` with 3 partitions and 136 records, and `orders.DLT` with 15 records (the dead-lettered ones).
+
+## What this did not test
+
+- The **images in `docker-compose.yml`** (`apache/kafka:3.8.0`, `confluentinc/cp-schema-registry:7.6.1`, `postgres:16-alpine`).
+  The sandbox could not run containers. Kafka here was 3.7.1, not 3.8.0, and Postgres was the Ubuntu 16.15 build.
+- A multi-broker Kafka, a secured cluster (TLS or SASL), or AWS (MSK, Glue Schema Registry, RDS).
+- The Testcontainers tests (they need Docker).
+
+## What the real run found
+
+1. **A bug in a new test** (`KafkaSupportTest`): it started the helper with the in-memory registry address, which only
+   matches the embedded setup. Fixed; it would not have been found without a real registry.
+2. **The cause of the intermittent CI failure** ("Error occurred in starting fork"). It reproduced locally, was traced to
+   the JVM shutdown hook of the test environment interfering with the coverage agent, and fixed. See decision D13.
+
+## Caveats when using it
+
+- Start Kafka and PostgreSQL empty, or pass `TEST_DB_RESET=true` (see the README). Do not point `TEST_DB_RESET=true` at a
+  database whose contents matter.
+- The run creates the topics `orders` and `orders.DLT` (3 partitions each) if they do not exist, and a consumer group
+  `sun-kafka-group`.
+- Messages stay on the topics between runs. The tests use unique ids, so this is harmless, but the topics grow.

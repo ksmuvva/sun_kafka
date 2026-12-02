@@ -14,7 +14,6 @@ import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
-import io.confluent.kafka.schemaregistry.testutil.MockSchemaRegistry;
 import java.time.Duration;
 
 public class SchemaEvolutionSteps {
@@ -24,7 +23,7 @@ public class SchemaEvolutionSteps {
     private final OrderProducer producer = TestEnvironment.get().producer();
     private final OrderConsumer consumer = TestEnvironment.get().consumer();
 
-    private final SchemaRegistryClient registry = MockSchemaRegistry.getClientForScope("sun-kafka");
+    private final SchemaRegistryClient registry = TestEnvironment.get().schemaRegistry();
     private OrderEvent event;
     private boolean compatible;
 

@@ -5,9 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.sunkafka.model.OrderEvent;
+import com.sunkafka.support.TestEnvironment;
 import io.confluent.kafka.schemaregistry.avro.AvroSchema;
 import io.confluent.kafka.schemaregistry.client.SchemaRegistryClient;
-import io.confluent.kafka.schemaregistry.testutil.MockSchemaRegistry;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +34,7 @@ class SchemaRegistryTest extends KafkaE2ETestBase {
         producer.send(event).join();
 
         await().atMost(TIMEOUT).untilAsserted(() -> assertThat(consumer.getReceived()).contains(event));
-        var registry = MockSchemaRegistry.getClientForScope("sun-kafka");
+        var registry = TestEnvironment.get().schemaRegistry();
         assertThat(registry.getAllSubjects()).contains(SUBJECT);
         assertThat(registry.getLatestSchemaMetadata(SUBJECT).getSchema()).contains("OrderEvent");
     }
@@ -55,7 +55,7 @@ class SchemaRegistryTest extends KafkaE2ETestBase {
     @Test
     void schemaEvolutionRulesAreEnforced() throws Exception {
         producer.send(valid(uniqueId())).join();
-        SchemaRegistryClient registry = MockSchemaRegistry.getClientForScope("sun-kafka");
+        SchemaRegistryClient registry = TestEnvironment.get().schemaRegistry();
 
         // Backward compatible: new optional field WITH a default.
         var compatible = new AvroSchema(schemaWith(",{\"name\":\"note\",\"type\":\"string\",\"default\":\"\"}"));

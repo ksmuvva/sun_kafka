@@ -21,8 +21,8 @@ class KafkaSupportTest {
     @Test
     void publishingAndReadingManyEventsUsesOneBackgroundReader() throws Exception {
         var env = TestEnvironment.get();
-        KafkaSupport.init(env.brokers());
-        KafkaSupport.init(env.brokers()); // a second call must not start a second reader
+        KafkaSupport.init(env.brokers(), env.schemaRegistryUrl());
+        KafkaSupport.init(env.brokers(), env.schemaRegistryUrl()); // a second call must not start a second reader
 
         for (int i = 0; i < 10; i++) {
             String id = "reuse-" + UUID.randomUUID();
@@ -36,7 +36,7 @@ class KafkaSupportTest {
     @Test
     void aMessageThatIsNotAvroIsNotReadAsAnEvent() throws Exception {
         var env = TestEnvironment.get();
-        KafkaSupport.init(env.brokers());
+        KafkaSupport.init(env.brokers(), env.schemaRegistryUrl());
         String key = "raw-" + UUID.randomUUID();
 
         KafkaSupport.publishRaw(key, "not-avro-" + key);
