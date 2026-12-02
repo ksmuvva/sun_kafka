@@ -27,7 +27,8 @@ fail on purpose (6), write your own (7), and run everything (8). About 15 minute
 | Git | any | `git --version` |
 | Internet, first run only | to download dependencies from Maven Central and `packages.confluent.io` | |
 
-Not needed: Docker, Kafka, a database, any open port (everything uses random ports). Tested on Linux with Java 21.0.13 and
+Not needed: Docker, Kafka, a database, any open port (everything uses random ports). Docker is needed only for the optional
+[real-services mode](#run-the-same-tests-against-real-kafka-schema-registry-and-postgresql). Tested on Linux with Java 21.0.13 and
 Maven 3.9.11; macOS and Windows were not tested.
 
 ### Windows: one-click option (experimental)
@@ -275,24 +276,139 @@ this: they start everything themselves. (Running the app this way against real K
 
 ## Run the same tests against real Kafka, Schema Registry and PostgreSQL
 
-By default every test uses an embedded Kafka, an in-memory Schema Registry and an in-memory database. To run the same
-tests (JUnit, Cucumber and Karate) against real services, start them and set three variables:
+By default every test uses stand-ins inside one Java process: an embedded Kafka, an in-memory Schema Registry and an
+in-memory database. This section runs the **same tests** (JUnit, Cucumber and Karate) against **real Apache Kafka,
+Confluent Schema Registry and PostgreSQL** instead, with the three services running in Docker.
+
+The tests still run as a normal Java process on your machine. Only the three services run in Docker, and the tests reach
+them on `localhost`. So the tests and Docker must be on the same machine.
+
+### What you need in addition
+
+| You need | Check with |
+|---|---|
+| Docker (Docker Desktop, or Docker Engine with the compose plugin), running | `docker compose version` and `docker info` |
+| Free ports **9092** (Kafka), **8081** (Schema Registry), **5432** (PostgreSQL) | stop any other Kafka or PostgreSQL first |
+| Internet, first time only | Docker downloads three images (a few hundred MB each) |
+
+Podman should work with `podman compose` instead of `docker compose`, but that was not tried.
+
+### Step 1: Start the three services
+
+From the repository root:
 
 ```bash
-docker compose up -d        # Kafka :9092, Schema Registry :8081, Postgres :5432  (or: podman compose up -d)
+docker compose up -d
+```
 
-TEST_KAFKA_BOOTSTRAP=localhost:9092 \
-TEST_SCHEMA_REGISTRY_URL=http://localhost:8081 \
-TEST_DB_URL=jdbc:postgresql://localhost:5432/sunkafka \
-TEST_DB_RESET=true \
+This starts `apache/kafka:3.8.0`, `confluentinc/cp-schema-registry:7.6.1` and `postgres:16-alpine` (see
+[docker-compose.yml](docker-compose.yml)). The PostgreSQL database, user and password are all `sunkafka`.
+
+### Step 2: Check they are ready
+
+Kafka and the registry usually need under a minute. Wait for these two to answer:
+
+```bash
+curl -s http://localhost:8081/subjects
+# prints []    (the registry is up, which also means Kafka is up inside Docker)
+
+docker exec sun-postgres pg_isready -U sunkafka -d sunkafka
+# prints "accepting connections"
+```
+
+If `curl` prints nothing, wait a little and try again. `docker compose ps` shows the three containers, and
+`docker compose logs schema-registry` shows why one is not coming up.
+
+### Step 3: Run the tests against them
+
+Three variables tell the tests to use the real services. Set all of them, or none.
+
+**macOS / Linux (bash or zsh):**
+
+```bash
+export TEST_KAFKA_BOOTSTRAP=localhost:9092
+export TEST_SCHEMA_REGISTRY_URL=http://localhost:8081
+export TEST_DB_URL=jdbc:postgresql://localhost:5432/sunkafka
+export TEST_DB_RESET=true
 mvn verify
 ```
 
-`TEST_DB_USER` and `TEST_DB_PASSWORD` default to `sunkafka`, the values in `docker-compose.yml`. Set all three of the first
-group or none. `TEST_DB_RESET=true` empties the `processed_message` table before the run: the table remembers records
-by topic, partition and offset, so a database that outlives its Kafka would skip new records. **Never use it on a
-database whose contents matter.** CI runs this mode too (job `real-services`), with the containers from `docker-compose.yml`.
-Details and results: [docs/REAL-SERVICES.md](docs/REAL-SERVICES.md).
+**Windows PowerShell:**
+
+```powershell
+$env:TEST_KAFKA_BOOTSTRAP = "localhost:9092"
+$env:TEST_SCHEMA_REGISTRY_URL = "http://localhost:8081"
+$env:TEST_DB_URL = "jdbc:postgresql://localhost:5432/sunkafka"
+$env:TEST_DB_RESET = "true"
+mvn verify
+```
+
+(In the Windows `cmd` prompt use `set NAME=value`. The Windows commands were not run on Windows.) The variables:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `TEST_KAFKA_BOOTSTRAP` | where Kafka is | required |
+| `TEST_SCHEMA_REGISTRY_URL` | where the Schema Registry is | required |
+| `TEST_DB_URL` | JDBC address of PostgreSQL | required |
+| `TEST_DB_USER`, `TEST_DB_PASSWORD` | database login | `sunkafka` / `sunkafka` (the values in `docker-compose.yml`) |
+| `TEST_DB_RESET` | `true` empties the `processed_message` table before the run | off |
+
+**About `TEST_DB_RESET=true`:** the application remembers every record it has processed, by topic, partition and offset.
+If the database outlives its Kafka (for example you restarted Kafka but kept the database), new records can look
+"already processed" and be skipped, and tests fail in confusing ways. Reset keeps them in step. **Never use it on a database
+whose contents matter.**
+
+To run only the Karate scenarios in this mode, set the same variables and run `mvn test -Dtest=KarateTest` (Karate ran
+in this mode as part of the full run; running it alone was not tried). The launcher scripts (`scripts/run-karate.sh`
+and `.ps1`) start Maven from your shell, so they should pick the variables up too; that was not tried either.
+
+**It worked if** the end of the output shows `BUILD SUCCESS`, and the Karate summary says
+`scenarios: 9 | passed: 9 | failed: 0`. The two Docker-based tests (`KafkaContainerTest`, `PostgresMigrationTest`) start their own
+containers and run as part of `mvn verify` when Docker is available.
+
+### Step 4: Confirm the real services were used
+
+These read the services directly after the run (the same checks CI makes):
+
+```bash
+docker exec sun-postgres psql -U sunkafka -d sunkafka -tAc "select count(*) from processed_message"
+# a number above 0: records the application processed
+
+curl -s http://localhost:8081/subjects
+# ["orders-value"]: the schema the application registered
+
+docker exec sun-kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic orders
+# orders:0:<n>  orders:1:<n>  orders:2:<n>: messages on the real topic
+```
+
+### Step 5: Stop the services
+
+```bash
+docker compose down        # stops them, keeps their data
+docker compose down -v     # stops them and deletes their data (a clean slate for the next run)
+```
+
+Without `-v`, the next run starts with the old topics and rows. That works, because the tests use unique ids, but the data
+keeps growing.
+
+### Problems
+
+| Problem | Fix |
+|---|---|
+| `Cannot connect to the Docker daemon` | Docker is not running. Start Docker Desktop (or the Docker service) |
+| `port is already allocated` or `address already in use` | Something else uses 9092, 8081 or 5432. Stop it, or stop your local Kafka and PostgreSQL |
+| `To test against real services set TEST_KAFKA_BOOTSTRAP, TEST_SCHEMA_REGISTRY_URL and TEST_DB_URL together` | You set only some of the variables. Set all three, or unset them all to use the stand-ins |
+| `curl` in step 2 never answers | `docker compose logs schema-registry kafka`. Often Kafka is still starting: wait and retry |
+| Tests fail in confusing ways, or records seem to be skipped | The database and Kafka are out of step. Use `TEST_DB_RESET=true`, or `docker compose down -v` and start again |
+| Connection refused to `localhost:9092` although Docker is running | The tests and Docker must be on the same machine: Kafka tells clients to connect to `localhost:9092` |
+
+### What this does and does not show
+
+- CI runs exactly this on every push (job `real-services` in `.github/workflows/ci.yml`), using these same containers.
+- It also ran against plain (non-Docker) Apache Kafka 3.7.1, Schema Registry 7.6.1 and PostgreSQL 16.15 in a sandbox.
+- It does **not** cover a multi-broker Kafka, TLS or SASL security, or AWS services (MSK, Glue Schema Registry, RDS).
+
+More detail and results: [docs/REAL-SERVICES.md](docs/REAL-SERVICES.md).
 
 ## Questions that came up in the demo
 
