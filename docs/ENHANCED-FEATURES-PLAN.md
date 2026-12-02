@@ -50,11 +50,23 @@ Effort is a size, not a time: **Low**, **Medium**, **High**. "Needs" lists tasks
   `orders.DLT`); removing one record from the test-side view makes the script report DIFFERENT and exit 1.
 
 ### Milestone 2: proving the logic and the tests
-- [ ] **T9 Property-based tests of the offset logic** (Medium). Add the jqwik library; random batches over several partitions
+- [x] **T9 Property-based tests of the offset logic** (Medium). Add the jqwik library; random batches over several partitions
   with random failure points, extending `ConsumerRunnerOffsetsTest`. *Done when:* thousands of generated cases pass, and
   the old defect from #20 is rediscovered when I put it back.
-- [ ] **T10 Mutation testing** (Medium). Add the PIT plugin, limited to the consumer classes and the fast unit-level tests.
+  *Evidence:* `ConsumerRunnerOffsetsPropertyTest` runs 400 random batches (1 to 4 partitions, 0 to 8 records, random
+  start offsets, the dead-letter topic failing after a random number of sends, then recovery and redelivery) and checks five
+  rules. With the #20 defect put back it fails, and jqwik shrinks the failing case ("Shrunk Sample (2 steps)").
+- [x] **T10 Mutation testing** (Medium). Add the PIT plugin, limited to the consumer classes and the fast unit-level tests.
   *Done when:* the surviving mutants are listed and each is either killed by a new test or explained.
+  *Evidence:* run with `mvn -Djacoco.skip=true test-compile org.pitest:pitest-maven:mutationCoverage` (report in
+  `target/pit-reports/`), scope `ConsumerRunner` and the fast unit tests only. First run: 48 mutants, 13 killed (27%), 24 in
+  code no fast test reached. After `ConsumerRunnerBehaviourTest` (18 tests): **46 of 48 killed (96%)**. It found two real
+  gaps, now covered: a valid order whose dead-letter publish fails was not tested as "not committed", and the pause after a
+  poll error was unobserved. It also found a wrong comment (`InvalidOrderException` said "retried"; it is not), now fixed.
+  The two survivors are explained, not killed:
+  - line 106 (`if (!running) return` when the consumer is woken up) and line 219 (`consumer.wakeup()` in `close()`): both
+    only make shutdown faster for a real consumer that is blocked in a 200 ms poll. Kafka's `MockConsumer` never blocks, so
+    the mutants change nothing a test can see. Not covered by any assertion on a real consumer.
 
 ### Milestone 3: controlling the real services
 - [ ] **T3 Service control** (High). A small interface that stops and starts Kafka and PostgreSQL from a test, with two

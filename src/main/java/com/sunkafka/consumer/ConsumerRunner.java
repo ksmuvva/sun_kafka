@@ -50,6 +50,8 @@ public final class ConsumerRunner implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(ConsumerRunner.class);
 
     private final AppConfig config;
+    /** How long to wait before polling again after trouble (a batch that could not be fully handled, or a poll error). */
+    private volatile Duration failurePause = Duration.ofSeconds(1);
     private final OrderConsumer handler;
     private final KafkaAvroDeserializer deserializer = new KafkaAvroDeserializer();
     private final Producer<String, byte[]> deadLetterProducer;
@@ -82,6 +84,11 @@ public final class ConsumerRunner implements AutoCloseable {
         this.thread.setDaemon(true);
     }
 
+    /** For tests: shorten the wait after trouble. */
+    void failurePause(Duration pause) {
+        this.failurePause = pause;
+    }
+
     public void start() {
         thread.start();
     }
@@ -101,7 +108,7 @@ public final class ConsumerRunner implements AutoCloseable {
                     }
                 } catch (RuntimeException e) {
                     log.error("Consumer loop error, continuing", e);
-                    pause(Duration.ofSeconds(1));
+                    pause(failurePause);
                 }
             }
         } finally {
@@ -142,7 +149,7 @@ public final class ConsumerRunner implements AutoCloseable {
         }
         if (failed) {
             // the dead-letter topic itself was unreachable: wait a moment, then the next poll tries again
-            pause(Duration.ofSeconds(1));
+            pause(failurePause);
         }
     }
 

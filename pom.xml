@@ -136,6 +136,13 @@
       <version>1.10.5</version>
       <scope>test</scope>
     </dependency>
+    <!-- property-based tests: random inputs, with the failing case shrunk to a minimal example -->
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
+      <version>1.9.0</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.assertj</groupId>
       <artifactId>assertj-core</artifactId>
@@ -290,6 +297,37 @@
             </configuration>
           </execution>
         </executions>
+      </plugin>
+
+      <!-- Mutation testing (not part of the normal build). Run:
+             mvn -Djacoco.skip=true test-compile org.pitest:pitest-maven:mutationCoverage
+           It changes the consumer's code in small ways (a mutant) and checks that some fast test fails for each one.
+           Report: target/pit-reports/index.html. Only fast unit-level tests are used (no embedded Kafka). -->
+      <plugin>
+        <groupId>org.pitest</groupId>
+        <artifactId>pitest-maven</artifactId>
+        <version>1.17.3</version>
+        <dependencies>
+          <dependency>
+            <groupId>org.pitest</groupId>
+            <artifactId>pitest-junit5-plugin</artifactId>
+            <version>1.2.1</version>
+          </dependency>
+        </dependencies>
+        <configuration>
+          <targetClasses>
+            <param>com.sunkafka.consumer.ConsumerRunner</param>
+          </targetClasses>
+          <targetTests>
+            <param>com.sunkafka.consumer.*Test</param>
+          </targetTests>
+          <outputFormats>
+            <param>HTML</param>
+            <param>XML</param>
+          </outputFormats>
+          <timestampedReports>false</timestampedReports>
+          <threads>2</threads>
+        </configuration>
       </plugin>
 
       <!-- Generates com.sunkafka.model.OrderEvent from src/main/avro/OrderEvent.avsc -->

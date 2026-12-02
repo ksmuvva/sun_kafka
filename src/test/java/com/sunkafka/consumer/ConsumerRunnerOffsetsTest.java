@@ -45,7 +45,7 @@ class ConsumerRunnerOffsetsTest {
     private static final TopicPartition P1 = new TopicPartition(TOPIC, 1);
 
     /** A dead-letter producer that can be told to fail every send, or every send after the first {@code n}. */
-    private static final class FlakyProducer extends MockProducer<String, byte[]> {
+    static final class FlakyProducer extends MockProducer<String, byte[]> {
         private final AtomicInteger allowed = new AtomicInteger(Integer.MAX_VALUE);
 
         FlakyProducer() {
