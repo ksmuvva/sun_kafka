@@ -291,7 +291,8 @@ mvn verify
 `TEST_DB_USER` and `TEST_DB_PASSWORD` default to `sunkafka`, the values in `docker-compose.yml`. Set all three of the first
 group or none. `TEST_DB_RESET=true` empties the `processed_message` table before the run: the table remembers records
 by topic, partition and offset, so a database that outlives its Kafka would skip new records. **Never use it on a
-database whose contents matter.** Details and results: [docs/REAL-SERVICES.md](docs/REAL-SERVICES.md).
+database whose contents matter.** CI runs this mode too (job `real-services`), with the containers from `docker-compose.yml`.
+Details and results: [docs/REAL-SERVICES.md](docs/REAL-SERVICES.md).
 
 ## Questions that came up in the demo
 

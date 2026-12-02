@@ -65,3 +65,67 @@ jobs:
           name: gradle-reports
           path: karate-kafka-gradle/build/karate-reports/
           if-no-files-found: ignore
+
+  # The same test suite, run against REAL Kafka, Schema Registry and PostgreSQL. The services are started from the
+  # repository's own docker-compose.yml, so this also checks the compose file and its images.
+  real-services:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Start Kafka, Schema Registry and PostgreSQL
+        run: docker compose up -d
+      - name: Wait until all three are ready
+        run: |
+          ready=false
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:8081/subjects > /dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          # the registry stores its schemas in a Kafka topic, so an answer here also proves Kafka is up inside Docker
+          if [ "$ready" != true ]; then echo "::error::Schema Registry did not become ready"; docker compose logs; exit 1; fi
+          for i in $(seq 1 30); do
+            if docker exec sun-postgres pg_isready -U sunkafka -d sunkafka; then break; fi
+            sleep 2
+          done
+          docker exec sun-postgres pg_isready -U sunkafka -d sunkafka
+          # the tests reach Kafka through the host-side listener, so check that one too
+          timeout 60 bash -c 'until (echo > /dev/tcp/localhost/9092) 2>/dev/null; do sleep 2; done'
+      - name: Run the whole suite against the real services
+        env:
+          TEST_KAFKA_BOOTSTRAP: localhost:9092
+          TEST_SCHEMA_REGISTRY_URL: http://localhost:8081
+          TEST_DB_URL: jdbc:postgresql://localhost:5432/sunkafka
+          TEST_DB_RESET: 'true'
+        # the two Testcontainers tests start their own containers and already run in the "test" job
+        run: mvn -B verify -Dtest='!KafkaContainerTest,!PostgresMigrationTest'
+      - name: Check that the real services were really used
+        run: |
+          rows=$(docker exec sun-postgres psql -U sunkafka -d sunkafka -tAc "select count(*) from processed_message")
+          subjects=$(curl -sf http://localhost:8081/subjects)
+          echo "PostgreSQL processed_message rows: $rows"
+          echo "Schema Registry subjects: $subjects"
+          echo "Kafka end offsets of the orders topic:"
+          docker exec sun-kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic orders || true
+          [ "$rows" -gt 0 ] || { echo "::error::PostgreSQL has no processed records"; exit 1; }
+          echo "$subjects" | grep -q "orders-value" || { echo "::error::Schema Registry has no orders-value subject"; exit 1; }
+      - name: Show service logs if something failed
+        if: failure()
+        run: docker compose logs --tail=80
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-services-reports
+          path: |
+            target/surefire-reports/
+            target/karate-reports/
+            target/site/jacoco/
+          if-no-files-found: ignore
+      - name: Stop the services
+        if: always()
+        run: docker compose down -v

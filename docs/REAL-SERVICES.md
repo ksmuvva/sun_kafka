@@ -40,6 +40,18 @@ Direct evidence that the real systems were used, read from the services after a 
 2. **The cause of the intermittent CI failure** ("Error occurred in starting fork"). It reproduced locally, was traced to
    the JVM shutdown hook of the test environment interfering with the coverage agent, and fixed. See decision D13.
 
+## Where the tests run
+
+| How you run them | Where Kafka, Schema Registry and PostgreSQL are | Docker needed? |
+|---|---|---|
+| `mvn verify` (default) | stand-ins inside the one test Java process: embedded Kafka on a random port, in-memory registry, H2 | no |
+| `mvn verify` with the three `TEST_*` variables | real services you started, for example `docker compose up -d` | the compose file needs Docker or Podman; the test run itself does not |
+| CI job `test` | the default stand-ins, plus two Testcontainers tests that start real Kafka and Postgres containers | yes (GitHub's runners have it) |
+| CI job `real-services` | real containers started from this repository's `docker-compose.yml`; the whole suite runs against them | yes |
+
+The tests themselves always run as a normal Java process on the machine that runs `mvn`. Docker only ever holds the
+services they talk to.
+
 ## Caveats when using it
 
 - Start Kafka and PostgreSQL empty, or pass `TEST_DB_RESET=true` (see the README). Do not point `TEST_DB_RESET=true` at a
