@@ -273,6 +273,26 @@ Settings come from environment variables (`KAFKA_BOOTSTRAP_SERVERS`, `SCHEMA_REG
 application against local services: `docker compose up -d`, then `mvn compile exec:java`. The tests above never need
 this: they start everything themselves. (Running the app this way against real Kafka has not been verified yet.)
 
+## Run the same tests against real Kafka, Schema Registry and PostgreSQL
+
+By default every test uses an embedded Kafka, an in-memory Schema Registry and an in-memory database. To run the same
+tests (JUnit, Cucumber and Karate) against real services, start them and set three variables:
+
+```bash
+docker compose up -d        # Kafka :9092, Schema Registry :8081, Postgres :5432  (or: podman compose up -d)
+
+TEST_KAFKA_BOOTSTRAP=localhost:9092 \
+TEST_SCHEMA_REGISTRY_URL=http://localhost:8081 \
+TEST_DB_URL=jdbc:postgresql://localhost:5432/sunkafka \
+TEST_DB_RESET=true \
+mvn verify
+```
+
+`TEST_DB_USER` and `TEST_DB_PASSWORD` default to `sunkafka`, the values in `docker-compose.yml`. Set all three of the first
+group or none. `TEST_DB_RESET=true` empties the `processed_message` table before the run: the table remembers records
+by topic, partition and offset, so a database that outlives its Kafka would skip new records. **Never use it on a
+database whose contents matter.** Details and results: [docs/REAL-SERVICES.md](docs/REAL-SERVICES.md).
+
 ## Questions that came up in the demo
 
 **Where does the code run? Is it Docker?** On the machine that runs the command, in one Java process, with no Docker.
@@ -305,5 +325,6 @@ empty `features` folder is in [karate-kafka-gradle/](karate-kafka-gradle/); the 
 | [docs/KARATE-GUIDE.md](docs/KARATE-GUIDE.md) | Writing scenarios, every helper in detail, Karate versus Cucumber |
 | [docs/KARATE-POC-RESULTS.md](docs/KARATE-POC-RESULTS.md) | Measured results: timings, repeated runs, deliberate-breakage checks, findings |
 | [docs/PROJECT-OVERVIEW.md](docs/PROJECT-OVERVIEW.md) | The application being tested and every other test layer (JUnit, Cucumber, Docker) |
+| [docs/REAL-SERVICES.md](docs/REAL-SERVICES.md) | Running the tests against real Kafka, Schema Registry and PostgreSQL, with results |
 | [docs/GRADLE-MIGRATION.md](docs/GRADLE-MIGRATION.md) | Moving from Maven to Gradle, with a starter project |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/DECISIONS.md](docs/DECISIONS.md) | Requirement status and design decisions |

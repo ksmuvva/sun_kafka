@@ -19,7 +19,7 @@ class KarateTest {
     @Test
     void karateFeatures() {
         TestEnvironment env = TestEnvironment.get();
-        KafkaSupport.init(env.brokers());
+        KafkaSupport.init(env.brokers(), env.schemaRegistryUrl());
         System.setProperty("karate.baseUrl", "http://localhost:" + env.httpPort());
 
         // one thread: scenarios share one fake linking service, so they must not overlap

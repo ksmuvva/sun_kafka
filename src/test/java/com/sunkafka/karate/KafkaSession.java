@@ -35,6 +35,7 @@ import org.apache.kafka.common.serialization.StringSerializer;
  */
 final class KafkaSession implements AutoCloseable {
 
+    /** The in-memory registry used when no real one is given. */
     static final String SCHEMA_REGISTRY = "mock://sun-kafka";
     static final String ORDERS = "orders";
     static final String DEAD_LETTERS = "orders.DLT";
@@ -50,7 +51,7 @@ final class KafkaSession implements AutoCloseable {
     private volatile Throwable readerFailure;
 
     /** Real clients against a real (embedded) broker. {@code startTimeout} bounds the wait for topic metadata. */
-    static KafkaSession start(String bootstrapServers, Duration startTimeout) {
+    static KafkaSession start(String bootstrapServers, String schemaRegistryUrl, Duration startTimeout) {
         Producer<String, byte[]> producer = new KafkaProducer<>(Map.<String, Object>of(
                 ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
                 ProducerConfig.ACKS_CONFIG, "all"),
@@ -66,7 +67,7 @@ final class KafkaSession implements AutoCloseable {
             producer.close(Duration.ZERO);
             throw e;
         }
-        return new KafkaSession(producer, consumer);
+        return new KafkaSession(producer, consumer, schemaRegistryUrl);
     }
 
     /**
@@ -75,11 +76,15 @@ final class KafkaSession implements AutoCloseable {
      * clients are closed and the exception is rethrown, so a half-started session is never left behind.
      */
     KafkaSession(Producer<String, byte[]> producer, Consumer<String, byte[]> consumer) {
+        this(producer, consumer, SCHEMA_REGISTRY);
+    }
+
+    KafkaSession(Producer<String, byte[]> producer, Consumer<String, byte[]> consumer, String schemaRegistryUrl) {
         this.producer = producer;
         this.consumer = consumer;
         try {
-            avroSerializer.configure(Map.of("schema.registry.url", SCHEMA_REGISTRY), false);
-            avroDeserializer.configure(Map.of("schema.registry.url", SCHEMA_REGISTRY, "specific.avro.reader", true), false);
+            avroSerializer.configure(Map.of("schema.registry.url", schemaRegistryUrl), false);
+            avroDeserializer.configure(Map.of("schema.registry.url", schemaRegistryUrl, "specific.avro.reader", true), false);
             // read every partition directly (no consumer group, no rebalance delay), from the first record
             var partitions = new ArrayList<TopicPartition>();
             for (String topic : List.of(ORDERS, DEAD_LETTERS)) {

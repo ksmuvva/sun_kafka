@@ -79,9 +79,23 @@ one background reader, shared by JUnit, Cucumber and Karate; the per-test `Topic
 (`KafkaHealth` reuses one admin client). If the helper's reader fails, every read throws instead of answering from a
 frozen log, and a failed start closes everything it opened (review findings on #24). In the test environment one shutdown
 hook stops the helper's clients, then the application, then the broker, because separate hooks run at the same time.
-**Not fixed:** a CI run has twice ended in "Error occurred in starting fork" about a second after every test had passed
-(on `main` after #21, and on #25 after the ordered shutdown above was in place), and it never happens locally, so the ordered
-shutdown did not cure it and the cause is still unknown. Until now the CI report artifact did not include the surefire dump
-files, so the cause could not be read; it now uploads `target/surefire-reports/`, where they are. If it happens again,
-download that artifact and read the `*.dump` and `*.dumpstream` files.
+**Superseded:** the shutdown hook turned out to be the cause of an intermittent CI failure; see D13.
 
+## D13. Stop the test environment from a JUnit launcher listener, not a JVM shutdown hook
+**Why:** a CI run sometimes ended in "Error occurred in starting fork" about a second after every test had passed. It
+could not be reproduced for days. On 2 December it reproduced locally: with the JaCoCo coverage agent attached, the run
+failed 7 times out of 7 while the test environment's shutdown hook was registered, and passed 3 out of 3 with only that
+hook disabled; with the coverage agent off it passed 4 out of 4. A JVM shutdown hook runs at the same moment as the
+coverage agent's exit dump and Maven's own goodbye handshake, and the combination makes the test runner report a fork
+error. `TestEnvironmentShutdown` (a `LauncherSessionListener`, registered under `META-INF/services`) now stops the
+environment when the whole JUnit session ends, before the runner says goodbye. With it: 5 of 5 runs passed with
+coverage on, then 2 full `mvn verify` runs, and 2 more against real services. **Not proven:** that this is the only cause
+in CI; the first CI runs after this change will show whether the error is gone. **Revisit if:** it comes back (CI now
+prints the surefire dump files when the test step fails).
+
+## D14. Optional "external services" mode for the tests
+**Why:** the default tests use embedded and in-memory stand-ins, which is fast and needs nothing installed, but does not
+show the framework working against a real Kafka, Schema Registry and PostgreSQL. `TestEnvironment` now reads
+`TEST_KAFKA_BOOTSTRAP`, `TEST_SCHEMA_REGISTRY_URL` and `TEST_DB_URL` (all or none) and, when they are set, points the
+application, the Karate helper and the schema tests at the real services. **Trade-off:** the processed-record table
+survives between runs, so a real database must start empty (`TEST_DB_RESET=true` does that) when Kafka is new.

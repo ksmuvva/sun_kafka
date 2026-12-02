@@ -41,15 +41,21 @@ public final class KafkaSupport {
      * nothing. If starting fails, nothing is left half-started and a later call can try again.
      */
     public static void init(String bootstrapServers) {
+        init(bootstrapServers, KafkaSession.SCHEMA_REGISTRY);
+    }
+
+    /** Same, with the address of the Schema Registry the messages are checked against ({@code mock://...} or http). */
+    public static void init(String bootstrapServers, String schemaRegistryUrl) {
+        String target = bootstrapServers + " + " + schemaRegistryUrl;
         synchronized (LOCK) {
             if (session != null) {
-                if (!bootstrapServers.equals(startedWith)) {
+                if (!target.equals(startedWith)) {
                     throw new IllegalStateException("KafkaSupport is already running against " + startedWith);
                 }
                 return;
             }
-            session = KafkaSession.start(bootstrapServers, Duration.ofSeconds(30));
-            startedWith = bootstrapServers;
+            session = KafkaSession.start(bootstrapServers, schemaRegistryUrl, Duration.ofSeconds(30));
+            startedWith = target;
         }
     }
 
