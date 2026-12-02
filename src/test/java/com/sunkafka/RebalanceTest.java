@@ -23,6 +23,13 @@ import org.junit.jupiter.api.Test;
  */
 class RebalanceTest extends KafkaE2ETestBase {
 
+    private Expectation sendOne() throws Exception {
+        var order = valid(uniqueId());
+        producer.send(order).join();
+        Thread.sleep(150);
+        return Expectation.processed(order.getOrderId());
+    }
+
     @Test
     void aSecondConsumerJoiningAndLeavingMidRunKeepsAllFourGuarantees() throws Exception {
         AppConfig first = TestEnvironment.get().app().config();
@@ -37,19 +44,23 @@ class RebalanceTest extends KafkaE2ETestBase {
         Application second = null;
         int handledByNewcomer = 0;
         try {
-            for (int i = 0; i < 60; i++) {
-                if (i == 15) {
-                    second = Application.start(secondConfig); // first rebalance: partitions are shared with the newcomer
-                }
-                if (i == 40 && second != null) {
-                    handledByNewcomer = second.consumer().getDeliveries().size();
-                    second.close();                           // second rebalance: the newcomer's partitions come back
-                    second = null;
-                }
-                var order = valid(uniqueId());
-                producer.send(order).join();
-                expected.add(Expectation.processed(order.getOrderId()));
-                Thread.sleep(150);
+            // phase 1: the first instance works alone
+            for (int i = 0; i < 15; i++) {
+                expected.add(sendOne());
+            }
+            // phase 2: the newcomer joins (first rebalance). Joining takes a few seconds, so keep producing until it has really
+            // handled some orders, rather than guessing how long that takes.
+            second = Application.start(secondConfig);
+            long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+            while (second.consumer().getDeliveries().size() < 3 && System.nanoTime() < deadline) {
+                expected.add(sendOne());
+            }
+            handledByNewcomer = second.consumer().getDeliveries().size();
+            // phase 3: the newcomer leaves (second rebalance) while orders keep coming
+            second.close();
+            second = null;
+            for (int i = 0; i < 20; i++) {
+                expected.add(sendOne());
             }
         } finally {
             if (second != null) {
