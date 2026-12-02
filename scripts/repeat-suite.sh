@@ -46,7 +46,7 @@ PY
 for i in $(seq 1 "$RUNS"); do
   rm -rf target/surefire-reports
   start=$(date +%s)
-  $MVN -B -o -q surefire:test -Djacoco.skip=true -Dtest="$TESTS" > "$OUT/run-$i.log" 2>&1
+  $MVN -B ${MVN_OFFLINE:+-o} -q surefire:test -Djacoco.skip=true -Dtest="$TESTS" > "$OUT/run-$i.log" 2>&1
   code=$?
   seconds=$(( $(date +%s) - start ))
   read -r tests failures errors skipped failed <<< "$(summarise)"
